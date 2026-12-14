@@ -58,6 +58,8 @@ pub(crate) struct TerminalConfig {
     pub cursor_blink_interval_ms: u64,
     /// Shell started in new tabs and panes. `None` uses the system default shell.
     pub shell: Option<ShellCommand>,
+    /// Key combination that inserts a new line instead of submitting the input.
+    pub newline_key: NewlineKey,
 }
 
 impl Default for TerminalConfig {
@@ -66,7 +68,36 @@ impl Default for TerminalConfig {
             max_scrollback: 30_000,
             cursor_blink_interval_ms: 500,
             shell: None,
+            newline_key: NewlineKey::default(),
         }
+    }
+}
+
+/// Key combination that sends a new line (`ESC CR`) to the shell.
+///
+/// Alt+Enter always sends `ESC CR`. With `ShiftEnter`, Shift+Enter sends it too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub(crate) enum NewlineKey {
+    #[default]
+    AltEnter,
+    ShiftEnter,
+}
+
+impl NewlineKey {
+    /// Display names for UI dropdowns — order matches variant order.
+    pub(crate) const DISPLAY_NAMES: &'static [&'static str] = &["Alt + Enter", "Shift + Enter"];
+
+    /// All variants in declaration order.
+    pub(crate) const ALL: &'static [NewlineKey] = &[NewlineKey::AltEnter, NewlineKey::ShiftEnter];
+
+    /// Returns the index of this variant (matches `DISPLAY_NAMES` and `ALL`).
+    pub(crate) fn index(self) -> usize {
+        Self::ALL.iter().position(|&v| v == self).unwrap_or(0)
+    }
+
+    /// Returns the variant at the given index, or the default if out of range.
+    pub(crate) fn from_index(i: usize) -> Self {
+        Self::ALL.get(i).copied().unwrap_or_default()
     }
 }
 
@@ -264,6 +295,24 @@ mod tests {
         assert_eq!(config.font.size, 14.0);
         assert_eq!(config.terminal.max_scrollback, 30_000);
         assert_eq!(config.terminal.shell, None);
+        assert_eq!(config.terminal.newline_key, NewlineKey::AltEnter);
+    }
+
+    #[test]
+    fn newline_key_round_trip() {
+        let mut config = AppConfig::default();
+        config.terminal.newline_key = NewlineKey::ShiftEnter;
+        let serialized = ron::to_string(&config).expect("serialize");
+        let deserialized: AppConfig = ron::from_str(&serialized).expect("deserialize");
+        assert_eq!(deserialized.terminal.newline_key, NewlineKey::ShiftEnter);
+    }
+
+    #[test]
+    fn newline_key_index_round_trip() {
+        for &key in NewlineKey::ALL {
+            assert_eq!(NewlineKey::from_index(key.index()), key);
+        }
+        assert_eq!(NewlineKey::ALL.len(), NewlineKey::DISPLAY_NAMES.len());
     }
 
     #[test]

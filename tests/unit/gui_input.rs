@@ -223,6 +223,7 @@ fn shift_enter_with_modify_other_keys_level2_produces_csi_27() {
         mods(false, true, false),
         false,
         2,
+        NewlineKey::AltEnter,
     )
     .expect("Shift+Enter with modifyOtherKeys=2 should be encoded");
     assert_eq!(bytes, b"\x1b[27;2;13~");
@@ -235,6 +236,7 @@ fn plain_enter_with_modify_other_keys_level2_still_produces_cr() {
         ModifiersState::empty(),
         false,
         2,
+        NewlineKey::AltEnter,
     )
     .expect("Enter should be encoded");
     assert_eq!(bytes, vec![b'\r']);
@@ -247,7 +249,56 @@ fn shift_enter_without_modify_other_keys_still_produces_cr() {
         mods(false, true, false),
         false,
         0,
+        NewlineKey::AltEnter,
     )
     .expect("Shift+Enter without mode should be encoded");
+    assert_eq!(bytes, vec![b'\r']);
+}
+
+#[test]
+fn alt_enter_produces_esc_cr() {
+    let bytes = key_to_bytes(&Key::Named(NamedKey::Enter), mods(false, false, true), false)
+        .expect("Alt+Enter should be encoded");
+    assert_eq!(bytes, b"\x1b\r");
+}
+
+#[test]
+fn shift_enter_as_newline_key_produces_esc_cr() {
+    for modify_other_keys in [0, 2] {
+        let bytes = key_to_bytes_ex(
+            &Key::Named(NamedKey::Enter),
+            mods(false, true, false),
+            false,
+            modify_other_keys,
+            NewlineKey::ShiftEnter,
+        )
+        .expect("Shift+Enter should be encoded");
+        assert_eq!(bytes, b"\x1b\r");
+    }
+}
+
+#[test]
+fn plain_enter_with_shift_newline_key_still_produces_cr() {
+    let bytes = key_to_bytes_ex(
+        &Key::Named(NamedKey::Enter),
+        ModifiersState::empty(),
+        false,
+        0,
+        NewlineKey::ShiftEnter,
+    )
+    .expect("Enter should be encoded");
+    assert_eq!(bytes, vec![b'\r']);
+}
+
+#[test]
+fn ctrl_shift_enter_with_shift_newline_key_is_not_newline() {
+    let bytes = key_to_bytes_ex(
+        &Key::Named(NamedKey::Enter),
+        mods(true, true, false),
+        false,
+        0,
+        NewlineKey::ShiftEnter,
+    )
+    .expect("Ctrl+Shift+Enter should be encoded");
     assert_eq!(bytes, vec![b'\r']);
 }

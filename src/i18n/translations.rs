@@ -50,6 +50,8 @@ pub struct Translations {
     pub terminal_profile_label: &'static str,
     /// Profile dropdown entry that uses the operating system's default shell.
     pub terminal_profile_default: &'static str,
+    /// Label of the new-line key dropdown in the Terminal settings tab.
+    pub terminal_newline_key_label: &'static str,
 
     // --- Layout tab ---
     pub layout_window_padding_label: &'static str,
@@ -149,6 +151,7 @@ impl Translations {
             self.terminal_cursor_blink_label,
             self.terminal_profile_label,
             self.terminal_profile_default,
+            self.terminal_newline_key_label,
             self.layout_window_padding_label,
             self.layout_pane_padding_label,
             self.layout_scrollbar_width_label,

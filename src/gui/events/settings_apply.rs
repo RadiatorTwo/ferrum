@@ -48,6 +48,7 @@ impl FerrumWindow {
 
         // Update cursor blink interval.
         self.cursor_blink_interval_ms = config.terminal.cursor_blink_interval_ms;
+        self.newline_key = config.terminal.newline_key;
 
         // Update terminal max scrollback and security config.
         let sec = config.security.to_runtime();

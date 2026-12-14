@@ -103,6 +103,7 @@ impl FerrumWindow {
             divider_drag: None,
             last_cwd_poll: std::time::Instant::now(),
             cursor_blink_interval_ms: config.terminal.cursor_blink_interval_ms,
+            newline_key: config.terminal.newline_key,
             settings_tx: mpsc::channel().0,
             event_proxy: proxy.clone(),
             pending_update_tag: None,

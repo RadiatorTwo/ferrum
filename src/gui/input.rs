@@ -1,3 +1,4 @@
+use crate::config::NewlineKey;
 use crate::gui::*;
 
 /// X10 mouse protocol base offset for button and coordinate encoding.
@@ -121,12 +122,22 @@ pub(super) fn encode_mouse_event(
     }
 }
 
-/// Converts logical key input into PTY byte sequences, respecting modifyOtherKeys level.
+/// Returns true when only Shift is held (no Ctrl, Alt or Super).
+fn is_shift_only(modifiers: ModifiersState) -> bool {
+    modifiers.shift_key()
+        && !modifiers.control_key()
+        && !modifiers.alt_key()
+        && !modifiers.super_key()
+}
+
+/// Converts logical key input into PTY byte sequences, respecting modifyOtherKeys level
+/// and the configured new-line key combination.
 pub(super) fn key_to_bytes_ex(
     key: &Key,
     modifiers: ModifiersState,
     decckm: bool,
     modify_other_keys: u8,
+    newline_key: NewlineKey,
 ) -> Option<Vec<u8>> {
     match key {
         Key::Character(c) => {
@@ -154,7 +165,10 @@ pub(super) fn key_to_bytes_ex(
 
             match named {
                 NamedKey::Enter => {
-                    if modify_other_keys >= 2
+                    if newline_key == NewlineKey::ShiftEnter && is_shift_only(modifiers) {
+                        // Same bytes as Alt+Enter: shells and TUIs read them as "new line".
+                        Some(b"\x1b\r".to_vec())
+                    } else if modify_other_keys >= 2
                         && modifiers.shift_key()
                         && !modifiers.control_key()
                         && !modifiers.alt_key()
@@ -251,7 +265,7 @@ pub(super) fn key_to_bytes_ex(
 /// Used only in tests; production callers use `key_to_bytes_ex` directly.
 #[cfg(test)]
 pub(super) fn key_to_bytes(key: &Key, modifiers: ModifiersState, decckm: bool) -> Option<Vec<u8>> {
-    key_to_bytes_ex(key, modifiers, decckm, 0)
+    key_to_bytes_ex(key, modifiers, decckm, 0, NewlineKey::AltEnter)
 }
 
 #[cfg(test)]

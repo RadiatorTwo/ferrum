@@ -1,5 +1,5 @@
 use crate::config::{
-    AppConfig, FontConfig, FontFamily, LayoutConfig, SecurityMode, SecuritySettings,
+    AppConfig, FontConfig, FontFamily, LayoutConfig, NewlineKey, SecurityMode, SecuritySettings,
     TerminalConfig, ThemeChoice, UpdatesConfig,
 };
 use crate::pty::profiles::{self, ShellProfile};
@@ -175,6 +175,7 @@ fn build_window(config: &AppConfig, tx: mpsc::Sender<AppConfig>, initial_tab: us
         cursor_blink: terminal_tab.cursor_blink,
         shell_profile: terminal_tab.shell_profile,
         shell_profiles: terminal_tab.shell_profiles,
+        newline_key: terminal_tab.newline_key,
         win_padding: win_padding_spin,
         pane_padding: pane_padding_spin,
         scrollbar: scrollbar_spin,
@@ -221,12 +222,14 @@ fn build_window(config: &AppConfig, tx: mpsc::Sender<AppConfig>, initial_tab: us
         spin.connect_value_changed(move |_| send());
     }
 
-    // Connect DropDown selection-changed for font family, theme, language and shell profile.
+    // Connect DropDown selection-changed for font family, theme, language, shell profile
+    // and new-line key.
     for combo in [
         &controls.font_family,
         &controls.theme,
         &controls.language,
         &controls.shell_profile,
+        &controls.newline_key,
     ] {
         let send = build_and_send.clone();
         combo.connect_selected_notify(move |_| send());
@@ -459,6 +462,7 @@ struct TerminalTab {
     cursor_blink: SpinButton,
     shell_profile: DropDown,
     shell_profiles: Vec<ShellProfile>,
+    newline_key: DropDown,
 }
 
 fn build_terminal_tab(config: &AppConfig, t: &crate::i18n::Translations) -> TerminalTab {
@@ -497,6 +501,12 @@ fn build_terminal_tab(config: &AppConfig, t: &crate::i18n::Translations) -> Term
         &profiles::profile_names(&shell_profiles),
         profiles::profile_index(&shell_profiles, current_shell),
     );
+    let newline_key = labeled_combo(
+        &vbox,
+        t.terminal_newline_key_label,
+        NewlineKey::DISPLAY_NAMES,
+        config.terminal.newline_key.index(),
+    );
 
     TerminalTab {
         vbox,
@@ -505,6 +515,7 @@ fn build_terminal_tab(config: &AppConfig, t: &crate::i18n::Translations) -> Term
         cursor_blink,
         shell_profile,
         shell_profiles,
+        newline_key,
     }
 }
 
@@ -717,6 +728,7 @@ struct Controls {
     cursor_blink: SpinButton,
     shell_profile: DropDown,
     shell_profiles: Vec<ShellProfile>,
+    newline_key: DropDown,
     win_padding: SpinButton,
     pane_padding: SpinButton,
     scrollbar: SpinButton,
@@ -750,6 +762,7 @@ fn build_config(c: &Controls) -> AppConfig {
             max_scrollback: c.scrollback.value() as usize,
             cursor_blink_interval_ms: c.cursor_blink.value() as u64,
             shell: profiles::profile_command(&c.shell_profiles, c.shell_profile.selected() as usize),
+            newline_key: NewlineKey::from_index(c.newline_key.selected() as usize),
         },
         layout: LayoutConfig {
             window_padding: c.win_padding.value() as u32,
@@ -844,6 +857,7 @@ fn reset_controls(c: &Controls) {
     c.cursor_blink.set_value(d.terminal.cursor_blink_interval_ms as f64);
     let shell_idx = profiles::profile_index(&c.shell_profiles, d.terminal.shell.as_ref());
     c.shell_profile.set_selected(shell_idx as u32);
+    c.newline_key.set_selected(d.terminal.newline_key.index() as u32);
 
     c.win_padding.set_value(d.layout.window_padding as f64);
     c.pane_padding.set_value(d.layout.pane_inner_padding as f64);

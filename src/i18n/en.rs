@@ -46,6 +46,7 @@ static EN: Translations = Translations {
     terminal_cursor_blink_label: "Cursor Blink (ms):",
     terminal_profile_label: "Shell Profile:",
     terminal_profile_default: "System Default",
+    terminal_newline_key_label: "New Line Key:",
 
     // --- Layout tab ---
     layout_window_padding_label: "Window Padding:",

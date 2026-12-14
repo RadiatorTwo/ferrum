@@ -21,7 +21,13 @@ impl FerrumWindow {
             .active_leaf_ref()
             .map(|l| (l.terminal.decckm, l.terminal.modify_other_keys))
             .unwrap_or((false, 0));
-        let Some(bytes) = key_to_bytes_ex(key, self.modifiers, decckm, modify_other_keys) else {
+        let Some(bytes) = key_to_bytes_ex(
+            key,
+            self.modifiers,
+            decckm,
+            modify_other_keys,
+            self.newline_key,
+        ) else {
             return;
         };
         if let Some(leaf) = self.active_leaf_mut() {

@@ -246,6 +246,8 @@ pub(super) struct FerrumWindow {
     pub(super) last_cwd_poll: Instant,
     /// Cursor blink interval from config.
     pub(super) cursor_blink_interval_ms: u64,
+    /// Key combination that sends a new line, from config.
+    pub(super) newline_key: crate::config::NewlineKey,
     /// Sender for native settings window config updates.
     pub(super) settings_tx: mpsc::Sender<AppConfig>,
     /// Proxy to wake the event loop from PTY reader threads.

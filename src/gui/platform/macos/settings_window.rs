@@ -14,8 +14,8 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::ffi::{class_addMethod, class_replaceMethod, object_getClass, sel_registerName};
 use crate::config::{
-    AppConfig, FontConfig, FontFamily, LayoutConfig, SecurityMode, SecuritySettings, TerminalConfig,
-    UpdatesConfig,
+    AppConfig, FontConfig, FontFamily, LayoutConfig, NewlineKey, SecurityMode, SecuritySettings,
+    TerminalConfig, UpdatesConfig,
     ThemeChoice,
 };
 use crate::pty::profiles::{self, ShellProfile};
@@ -48,6 +48,7 @@ struct NativeSettingsState {
     cursor_blink_field: Retained<NSTextField>,
     shell_profile_popup: Retained<NSPopUpButton>,
     shell_profiles: Vec<ShellProfile>,
+    newline_key_popup: Retained<NSPopUpButton>,
     // Layout (Tab Bar Height removed — macOS uses native tab bar)
     window_padding_stepper: Retained<NSStepper>,
     window_padding_field: Retained<NSTextField>,
@@ -282,6 +283,9 @@ fn build_config_from_controls(state: &NativeSettingsState) -> AppConfig {
                 &state.shell_profiles,
                 state.shell_profile_popup.indexOfSelectedItem().max(0) as usize,
             ),
+            newline_key: NewlineKey::from_index(
+                state.newline_key_popup.indexOfSelectedItem().max(0) as usize,
+            ),
         },
         layout: LayoutConfig {
             window_padding: state.window_padding_stepper.integerValue() as u32,
@@ -489,6 +493,9 @@ pub fn reset_controls_to_defaults() {
         .setIntegerValue(defaults.terminal.cursor_blink_interval_ms as isize);
     let shell_idx = profiles::profile_index(&state.shell_profiles, defaults.terminal.shell.as_ref());
     state.shell_profile_popup.selectItemAtIndex(shell_idx as isize);
+    state
+        .newline_key_popup
+        .selectItemAtIndex(defaults.terminal.newline_key.index() as isize);
     state
         .window_padding_stepper
         .setIntegerValue(defaults.layout.window_padding as isize);
@@ -859,6 +866,15 @@ pub fn open_settings_window(config: &AppConfig, sender: mpsc::Sender<AppConfig>)
         130.0,
     );
 
+    let newline_key_popup = create_popup_row(
+        mtm,
+        &terminal_view,
+        t.terminal_newline_key_label,
+        NewlineKey::DISPLAY_NAMES,
+        config.terminal.newline_key.index(),
+        80.0,
+    );
+
     terminal_tab.setView(Some(&terminal_view));
     tab_view.addTabViewItem(&terminal_tab);
 
@@ -1158,6 +1174,8 @@ pub fn open_settings_window(config: &AppConfig, sender: mpsc::Sender<AppConfig>)
         let _: () = msg_send![&cursor_blink_stepper, setAction: sel_stepper];
         let _: () = msg_send![&shell_profile_popup, setTarget: &*window];
         let _: () = msg_send![&shell_profile_popup, setAction: sel_stepper];
+        let _: () = msg_send![&newline_key_popup, setTarget: &*window];
+        let _: () = msg_send![&newline_key_popup, setAction: sel_stepper];
         let _: () = msg_send![&window_padding_stepper, setTarget: &*window];
         let _: () = msg_send![&window_padding_stepper, setAction: sel_stepper];
         let _: () = msg_send![&pane_padding_stepper, setTarget: &*window];
@@ -1242,6 +1260,7 @@ pub fn open_settings_window(config: &AppConfig, sender: mpsc::Sender<AppConfig>)
         cursor_blink_field,
         shell_profile_popup,
         shell_profiles,
+        newline_key_popup,
         window_padding_stepper,
         window_padding_field,
         pane_padding_stepper,

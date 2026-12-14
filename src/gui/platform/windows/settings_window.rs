@@ -1,5 +1,5 @@
 use crate::config::{
-    AppConfig, FontConfig, FontFamily, LayoutConfig, SecurityMode, SecuritySettings,
+    AppConfig, FontConfig, FontFamily, LayoutConfig, NewlineKey, SecurityMode, SecuritySettings,
     TerminalConfig, ThemeChoice, UpdatesConfig,
 };
 use crate::pty::profiles::{self, ShellProfile};
@@ -271,6 +271,7 @@ mod id {
     pub const CURSOR_BLINK_UPDOWN: i32 = 402;
     pub const CURSOR_BLINK_EDIT: i32 = 403;
     pub const SHELL_PROFILE_COMBO: i32 = 409;
+    pub const NEWLINE_KEY_COMBO: i32 = 410;
     // Layout
     pub const WIN_PADDING_UPDOWN: i32 = 500;
     pub const WIN_PADDING_EDIT: i32 = 501;
@@ -317,6 +318,7 @@ struct Win32State {
     cursor_blink_edit: HWND,
     shell_profile_combo: HWND,
     shell_profiles: Vec<ShellProfile>,
+    newline_key_combo: HWND,
     // Layout tab
     win_padding_updown: HWND,
     win_padding_edit: HWND,
@@ -654,7 +656,11 @@ fn on_command(state: &Win32State, wparam: WPARAM) {
             }
         }
         (
-            id::FONT_FAMILY_COMBO | id::THEME_COMBO | id::LANGUAGE_COMBO | id::SHELL_PROFILE_COMBO,
+            id::FONT_FAMILY_COMBO
+            | id::THEME_COMBO
+            | id::LANGUAGE_COMBO
+            | id::SHELL_PROFILE_COMBO
+            | id::NEWLINE_KEY_COMBO,
             CBN_SELCHANGE,
         ) => {
             let config = build_config(state);
@@ -814,6 +820,15 @@ unsafe fn create_controls(
         options: &profiles::profile_names(&shell_profiles),
         selected: profiles::profile_index(&shell_profiles, current_shell),
         combo_id: id::SHELL_PROFILE_COMBO,
+    });
+    terminal_page.append(&mut ctrls);
+
+    // New-line key combo
+    let (newline_key_combo, mut ctrls) = create_combo_row(&ctx, &ComboRowParams {
+        label_text: t.terminal_newline_key_label, x: x0, y: y0 + sp * 4,
+        options: NewlineKey::DISPLAY_NAMES,
+        selected: config.terminal.newline_key.index(),
+        combo_id: id::NEWLINE_KEY_COMBO,
     });
     terminal_page.append(&mut ctrls);
 
@@ -998,6 +1013,7 @@ unsafe fn create_controls(
         cursor_blink_edit,
         shell_profile_combo,
         shell_profiles,
+        newline_key_combo,
         win_padding_updown,
         win_padding_edit,
         pane_padding_updown,
@@ -1240,6 +1256,9 @@ fn build_config(state: &Win32State) -> AppConfig {
                     &state.shell_profiles,
                     SendMessageW(state.shell_profile_combo, CB_GETCURSEL, 0, 0) as usize,
                 ),
+                newline_key: NewlineKey::from_index(
+                    SendMessageW(state.newline_key_combo, CB_GETCURSEL, 0, 0) as usize,
+                ),
             },
             layout: LayoutConfig {
                 window_padding: win_padding,
@@ -1389,6 +1408,7 @@ fn reset_controls(state: &Win32State) {
         SendMessageW(state.cursor_blink_updown, UDM_SETPOS32, 0, blink_pos as LPARAM);
         let shell_idx = profiles::profile_index(&state.shell_profiles, d.terminal.shell.as_ref());
         SendMessageW(state.shell_profile_combo, CB_SETCURSEL, shell_idx, 0);
+        SendMessageW(state.newline_key_combo, CB_SETCURSEL, d.terminal.newline_key.index(), 0);
 
         // Layout
         SendMessageW(state.win_padding_updown, UDM_SETPOS32, 0, d.layout.window_padding as LPARAM);

@@ -4,7 +4,7 @@ mod persistence;
 mod theme;
 
 pub(crate) use fonts::load_fonts;
-pub(crate) use model::{AppConfig, FontFamily, SecurityMode, ThemeChoice};
+pub(crate) use model::{AppConfig, FontFamily, NewlineKey, SecurityMode, ThemeChoice};
 pub(crate) use model::{
     FontConfig, LayoutConfig, SecuritySettings, ShellCommand, TerminalConfig, UpdatesConfig,
 };
