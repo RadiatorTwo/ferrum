@@ -776,16 +776,10 @@ fn parse_osc7_uri(uri: &str) -> Option<String> {
     let after_scheme = uri
         .strip_prefix("file://")
         .or_else(|| uri.strip_prefix("kitty-shell-cwd://"))?;
-    let (hostname, path) = if let Some(idx) = after_scheme.find('/') {
-        (&after_scheme[..idx], &after_scheme[idx..])
-    } else {
+    let idx = after_scheme.find('/')?;
+    let (hostname, path) = after_scheme.split_at(idx);
+    if !is_local_hostname(hostname) {
         return None;
-    };
-    if !hostname.is_empty() && hostname != "localhost" {
-        let local = gethostname::gethostname();
-        if hostname != local.to_string_lossy().as_ref() {
-            return None;
-        }
     }
     let decoded = percent_decode(path);
     if decoded.is_empty() {
@@ -799,6 +793,28 @@ fn parse_osc7_uri(uri: &str) -> Option<String> {
         }
     }
     Some(decoded)
+}
+
+/// Returns `true` if an OSC 7 hostname refers to this machine.
+///
+/// Hostnames are case-insensitive. On Windows, cmd.exe reports the NetBIOS
+/// name from `%COMPUTERNAME%` (upper case, at most 15 characters), which can
+/// differ from the DNS hostname, so that name is accepted too.
+fn is_local_hostname(hostname: &str) -> bool {
+    if hostname.is_empty() || hostname.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    if gethostname::gethostname()
+        .to_string_lossy()
+        .eq_ignore_ascii_case(hostname)
+    {
+        return true;
+    }
+    #[cfg(target_os = "windows")]
+    if std::env::var("COMPUTERNAME").is_ok_and(|name| name.eq_ignore_ascii_case(hostname)) {
+        return true;
+    }
+    false
 }
 
 fn percent_decode(input: &str) -> String {

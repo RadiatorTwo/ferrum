@@ -312,6 +312,21 @@ fn osc7_ignores_remote_hostname() {
 }
 
 #[test]
+fn osc7_accepts_localhost_in_any_case() {
+    let mut term = Terminal::new(4, 80);
+    term.process(b"\x1b]7;file://LOCALHOST/tmp/case\x07");
+    assert_eq!(term.cwd.as_deref(), Some("/tmp/case"));
+}
+
+#[test]
+fn osc7_accepts_local_hostname_in_other_case() {
+    let local = gethostname::gethostname().to_string_lossy().to_uppercase();
+    let mut term = Terminal::new(4, 80);
+    term.process(format!("\x1b]7;file://{local}/tmp/upper\x07").as_bytes());
+    assert_eq!(term.cwd.as_deref(), Some("/tmp/upper"));
+}
+
+#[test]
 fn osc7_empty_resets_cwd() {
     let mut term = Terminal::new(4, 80);
     term.process(b"\x1b]7;file:///some/path\x07");

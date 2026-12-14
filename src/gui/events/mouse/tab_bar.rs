@@ -132,6 +132,7 @@ impl FerrumWindow {
             }
             TabBarHit::NewTab => {
                 self.last_topbar_empty_click = None;
+                let cwd = self.active_leaf_ref().and_then(|l| l.cwd());
                 let size = self.window.inner_size();
                 let (rows, cols) = self.calc_grid_size(size.width, size.height);
                 self.new_tab(NewTabParams {
@@ -140,7 +141,7 @@ impl FerrumWindow {
                     title: None,
                     next_tab_id,
                     tx,
-                    cwd: None,
+                    cwd,
                     config,
                 });
             }
