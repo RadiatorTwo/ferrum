@@ -274,4 +274,6 @@ pub(super) struct App {
     pub(super) settings_rx: mpsc::Receiver<AppConfig>,
     /// Receives the result of a manual "Check for Updates" triggered from Settings.
     pub(super) manual_check_rx: Option<mpsc::Receiver<update::ManualCheckResult>>,
+    /// Start directory from the command line, used by the first tab.
+    pub(super) start_dir: Option<String>,
 }

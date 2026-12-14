@@ -51,7 +51,7 @@ impl ApplicationHandler for App {
                 title: None,
                 next_tab_id: &mut self.next_tab_id,
                 tx: &self.tx,
-                cwd: None,
+                cwd: self.start_dir.take(),
                 config: &self.config,
             });
             #[cfg(target_os = "macos")]

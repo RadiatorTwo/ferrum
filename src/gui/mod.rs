@@ -254,7 +254,7 @@ impl FerrumWindow {
 }
 
 impl App {
-    fn new(proxy: winit::event_loop::EventLoopProxy<()>) -> Self {
+    fn new(proxy: winit::event_loop::EventLoopProxy<()>, start_dir: Option<String>) -> Self {
         let (tx, rx) = mpsc::channel::<PtyEvent>();
         let (update_tx, update_rx) = mpsc::channel::<update::AvailableRelease>();
         let config = crate::config::load_config();
@@ -276,6 +276,7 @@ impl App {
             settings_tx,
             settings_rx,
             manual_check_rx: None,
+            start_dir,
         }
     }
 
@@ -392,7 +393,7 @@ pub fn run() {
         }
     };
     let proxy = event_loop.create_proxy();
-    let mut app = App::new(proxy);
+    let mut app = App::new(proxy, crate::cli::start_dir(std::env::args_os()));
     if let Err(err) = event_loop.run_app(&mut app) {
         eprintln!("Application error: {err}");
     }
