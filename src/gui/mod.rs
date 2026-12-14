@@ -308,9 +308,12 @@ impl App {
 
         // On macOS: use standard native decorations + native tab bar.
         // On other platforms: no decorations (custom tab bar handles chrome).
+        // Elsewhere the window also starts hidden: setting up the renderer takes
+        // a few hundred milliseconds, and an already visible window would sit
+        // there empty (white) all that time. `present_initial_frame` shows it.
         #[cfg(not(target_os = "macos"))]
         {
-            attrs = attrs.with_decorations(false);
+            attrs = attrs.with_decorations(false).with_visible(false);
         }
         #[cfg(target_os = "windows")]
         {
@@ -373,9 +376,9 @@ impl App {
             win.tabs.push(*tab);
             win.active_tab = 0;
             win.refresh_tab_bar_visibility();
+            win.present_initial_frame();
             // Mouse button is still held — initiate OS drag so the window follows cursor.
             win.window.drag_window().ok();
-            win.window.request_redraw();
         }
     }
 }

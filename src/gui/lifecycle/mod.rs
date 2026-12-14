@@ -58,7 +58,7 @@ impl ApplicationHandler for App {
             if let Some(tab) = win.tabs.first() {
                 win.window.set_title(&tab.title);
             }
-            win.window.request_redraw();
+            win.present_initial_frame();
         }
     }
 

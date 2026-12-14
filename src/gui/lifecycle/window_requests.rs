@@ -127,7 +127,7 @@ impl App {
                         if let Some(tab) = new_win.tabs.first() {
                             new_win.window.set_title(&tab.title);
                         }
-                        new_win.window.request_redraw();
+                        new_win.present_initial_frame();
                     }
                 }
                 #[cfg(target_os = "macos")]

@@ -14,6 +14,47 @@ use super::buffers::*;
 use super::pipelines;
 use super::MAX_UI_COMMANDS;
 
+/// Backend sets to try, in order. On Windows the Vulkan and OpenGL loaders add
+/// a few hundred milliseconds to startup (while the window is still empty), so
+/// DX12 goes first and the other backends are only a fallback.
+#[cfg(target_os = "windows")]
+const BACKEND_PREFERENCE: &[wgpu::Backends] = &[wgpu::Backends::DX12, wgpu::Backends::all()];
+#[cfg(not(target_os = "windows"))]
+const BACKEND_PREFERENCE: &[wgpu::Backends] = &[wgpu::Backends::all()];
+
+/// Creates a surface for `window` and finds an adapter that can present to it,
+/// trying the backend sets of [`BACKEND_PREFERENCE`] in order.
+fn request_surface_and_adapter(
+    window: &Arc<Window>,
+) -> anyhow::Result<(wgpu::Surface<'static>, wgpu::Adapter)> {
+    let mut last_error = anyhow::anyhow!("no GPU backend configured");
+    for &backends in BACKEND_PREFERENCE {
+        match request_with_backends(window, backends) {
+            Ok(found) => return Ok(found),
+            Err(err) => last_error = err,
+        }
+    }
+    Err(last_error)
+}
+
+fn request_with_backends(
+    window: &Arc<Window>,
+    backends: wgpu::Backends,
+) -> anyhow::Result<(wgpu::Surface<'static>, wgpu::Adapter)> {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends,
+        ..Default::default()
+    });
+    let surface = instance.create_surface(Arc::clone(window))?;
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: Some(&surface),
+        force_fallback_adapter: false,
+    }))
+    .with_context(|| format!("no suitable GPU adapter found for {backends:?}"))?;
+    Ok((surface, adapter))
+}
+
 impl super::GpuRenderer {
     /// Creates a new GPU renderer, initializing wgpu device, pipelines, and textures.
     pub fn new(window: Arc<Window>, config: &AppConfig) -> anyhow::Result<Self> {
@@ -22,19 +63,7 @@ impl super::GpuRenderer {
         let height = size.height.max(1);
         let scale_factor = window.scale_factor();
 
-        // Initialize wgpu.
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
-            ..Default::default()
-        });
-
-        let surface = instance.create_surface(window)?;
-
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-        })).context("no suitable GPU adapter found")?;
+        let (surface, adapter) = request_surface_and_adapter(&window)?;
 
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -70,25 +99,37 @@ impl super::GpuRenderer {
         };
         surface.configure(&device, &surface_config);
 
-        // Font setup.
-        let (font_data, fallback_data) = load_fonts(config.font.family);
-        let mode = RasterMode::from_scale_factor(scale_factor);
-        let mut rasterizer = GlyphRasterizer::new(
-            font_data, fallback_data, config.font.size, mode,
-        );
-        let mut metrics = FontMetrics::from_config(config);
-        metrics.recompute(&mut rasterizer);
+        // Compiling the grid and UI shaders takes ~30 ms each on DX12 (FXC),
+        // so they compile on their own threads while this thread builds the
+        // composite pipeline, the fonts and the glyph atlas.
+        let (grid, ui, composite, (rasterizer, metrics, atlas)) = std::thread::scope(|scope| {
+            let grid = scope.spawn(|| pipelines::create_grid_pipeline(&device));
+            let ui = scope.spawn(|| pipelines::create_ui_pipeline(&device));
+
+            let composite = pipelines::create_composite_pipeline(&device, surface_format);
+
+            let (font_data, fallback_data) = load_fonts(config.font.family);
+            let mode = RasterMode::from_scale_factor(scale_factor);
+            let mut rasterizer = GlyphRasterizer::new(
+                font_data, fallback_data, config.font.size, mode,
+            );
+            let mut metrics = FontMetrics::from_config(config);
+            metrics.recompute(&mut rasterizer);
+            let atlas = GlyphAtlas::new(&device, &queue, &mut rasterizer);
+
+            let grid = grid
+                .join()
+                .map_err(|_| anyhow::anyhow!("grid pipeline creation panicked"))?;
+            let ui = ui
+                .join()
+                .map_err(|_| anyhow::anyhow!("UI pipeline creation panicked"))?;
+            anyhow::Ok((grid, ui, composite, (rasterizer, metrics, atlas)))
+        })?;
+        let (grid_pipeline, grid_bind_group_layout) = grid;
+        let (ui_pipeline, ui_bind_group_layout) = ui;
+        let (composite_pipeline, composite_bind_group_layout) = composite;
 
         let palette = config.theme.resolve();
-
-        // Create glyph atlas.
-        let atlas = GlyphAtlas::new(&device, &queue, &mut rasterizer);
-
-        // Create pipelines.
-        let (grid_pipeline, grid_bind_group_layout) = pipelines::create_grid_pipeline(&device);
-        let (ui_pipeline, ui_bind_group_layout) = pipelines::create_ui_pipeline(&device);
-        let (composite_pipeline, composite_bind_group_layout) =
-            pipelines::create_composite_pipeline(&device, surface_format);
 
         // Create intermediate textures.
         let (grid_texture, grid_texture_view) = Self::create_offscreen_texture(

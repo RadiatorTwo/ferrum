@@ -57,6 +57,16 @@ impl FerrumWindow {
         self.window.request_redraw();
     }
 
+    /// Draws the first frame of a new window, then makes it visible.
+    /// New windows start hidden (see `App::create_window`) so the user never
+    /// sees an empty window while the renderer is set up.
+    pub(crate) fn present_initial_frame(&mut self) {
+        self.on_redraw_requested();
+        self.window.set_visible(true);
+        // A frame presented while hidden may be dropped by the compositor.
+        self.window.request_redraw();
+    }
+
     pub(crate) fn on_redraw_requested(&mut self) {
         #[cfg(target_os = "macos")]
         {
