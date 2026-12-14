@@ -1,5 +1,7 @@
 pub mod cwd;
+pub(crate) mod profiles;
 
+use crate::config::ShellCommand;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::io::{Read, Write};
 use std::sync::OnceLock;
@@ -132,10 +134,38 @@ pub fn default_shell() -> String {
 pub struct Session {
     master: Box<dyn portable_pty::MasterPty + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
+    program: String,
 }
 
 impl Session {
-    pub fn spawn(shell: &str, rows: u16, cols: u16, cwd: Option<&str>) -> anyhow::Result<Self> {
+    /// Spawns the configured shell, or the system default when none is set.
+    /// Falls back to the system default if the configured shell cannot start
+    /// (for example because it was uninstalled).
+    pub fn spawn_configured(
+        shell: Option<&ShellCommand>,
+        rows: u16,
+        cols: u16,
+        cwd: Option<&str>,
+    ) -> anyhow::Result<Self> {
+        let default = ShellCommand::new(default_shell());
+        let Some(shell) = shell else {
+            return Self::spawn(&default, rows, cols, cwd);
+        };
+        Self::spawn(shell, rows, cols, cwd).or_else(|err| {
+            eprintln!(
+                "[ferrum] Failed to start shell {}: {err}. Using system default.",
+                shell.program
+            );
+            Self::spawn(&default, rows, cols, cwd)
+        })
+    }
+
+    pub fn spawn(
+        shell_cmd: &ShellCommand,
+        rows: u16,
+        cols: u16,
+        cwd: Option<&str>,
+    ) -> anyhow::Result<Self> {
         let pty_system = native_pty_system();
 
         let pair = pty_system.openpty(PtySize {
@@ -145,7 +175,9 @@ impl Session {
             pixel_height: 0,
         })?;
 
+        let shell = shell_cmd.program.as_str();
         let mut cmd = CommandBuilder::new(shell);
+        cmd.args(&shell_cmd.args);
 
         #[cfg(windows)]
         {
@@ -265,7 +297,13 @@ impl Session {
         Ok(Session {
             master: pair.master,
             child,
+            program: shell.to_string(),
         })
+    }
+
+    /// The shell program running in this session.
+    pub fn program(&self) -> &str {
+        &self.program
     }
 
     /// Clones a PTY reader; can be called multiple times.

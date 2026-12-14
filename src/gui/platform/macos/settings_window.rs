@@ -18,6 +18,7 @@ use crate::config::{
     UpdatesConfig,
     ThemeChoice,
 };
+use crate::pty::profiles::{self, ShellProfile};
 
 /// Holds references to the native settings window and all its controls.
 ///
@@ -45,6 +46,8 @@ struct NativeSettingsState {
     scrollback_field: Retained<NSTextField>,
     cursor_blink_stepper: Retained<NSStepper>,
     cursor_blink_field: Retained<NSTextField>,
+    shell_profile_popup: Retained<NSPopUpButton>,
+    shell_profiles: Vec<ShellProfile>,
     // Layout (Tab Bar Height removed — macOS uses native tab bar)
     window_padding_stepper: Retained<NSStepper>,
     window_padding_field: Retained<NSTextField>,
@@ -275,6 +278,10 @@ fn build_config_from_controls(state: &NativeSettingsState) -> AppConfig {
         terminal: TerminalConfig {
             max_scrollback: state.scrollback_stepper.integerValue() as usize,
             cursor_blink_interval_ms: state.cursor_blink_stepper.integerValue() as u64,
+            shell: profiles::profile_command(
+                &state.shell_profiles,
+                state.shell_profile_popup.indexOfSelectedItem().max(0) as usize,
+            ),
         },
         layout: LayoutConfig {
             window_padding: state.window_padding_stepper.integerValue() as u32,
@@ -480,6 +487,8 @@ pub fn reset_controls_to_defaults() {
     state
         .cursor_blink_stepper
         .setIntegerValue(defaults.terminal.cursor_blink_interval_ms as isize);
+    let shell_idx = profiles::profile_index(&state.shell_profiles, defaults.terminal.shell.as_ref());
+    state.shell_profile_popup.selectItemAtIndex(shell_idx as isize);
     state
         .window_padding_stepper
         .setIntegerValue(defaults.layout.window_padding as isize);
@@ -839,6 +848,17 @@ pub fn open_settings_window(config: &AppConfig, sender: mpsc::Sender<AppConfig>)
         },
     );
 
+    let current_shell = config.terminal.shell.as_ref();
+    let shell_profiles = profiles::shell_profiles(t.terminal_profile_default, current_shell);
+    let shell_profile_popup = create_popup_row(
+        mtm,
+        &terminal_view,
+        t.terminal_profile_label,
+        &profiles::profile_names(&shell_profiles),
+        profiles::profile_index(&shell_profiles, current_shell),
+        130.0,
+    );
+
     terminal_tab.setView(Some(&terminal_view));
     tab_view.addTabViewItem(&terminal_tab);
 
@@ -1136,6 +1156,8 @@ pub fn open_settings_window(config: &AppConfig, sender: mpsc::Sender<AppConfig>)
         let _: () = msg_send![&scrollback_stepper, setAction: sel_stepper];
         let _: () = msg_send![&cursor_blink_stepper, setTarget: &*window];
         let _: () = msg_send![&cursor_blink_stepper, setAction: sel_stepper];
+        let _: () = msg_send![&shell_profile_popup, setTarget: &*window];
+        let _: () = msg_send![&shell_profile_popup, setAction: sel_stepper];
         let _: () = msg_send![&window_padding_stepper, setTarget: &*window];
         let _: () = msg_send![&window_padding_stepper, setAction: sel_stepper];
         let _: () = msg_send![&pane_padding_stepper, setTarget: &*window];
@@ -1218,6 +1240,8 @@ pub fn open_settings_window(config: &AppConfig, sender: mpsc::Sender<AppConfig>)
         scrollback_field,
         cursor_blink_stepper,
         cursor_blink_field,
+        shell_profile_popup,
+        shell_profiles,
         window_padding_stepper,
         window_padding_field,
         pane_padding_stepper,

@@ -36,14 +36,18 @@ impl FerrumWindow {
 
         let pane_id: u64 = 0;
 
-        let shell = pty::default_shell();
-        let session = pty::Session::spawn(
-            &shell,
+        let session = pty::Session::spawn_configured(
+            params.config.terminal.shell.as_ref(),
             params.rows as u16,
             params.cols as u16,
             params.cwd.as_deref(),
         )
         .context("failed to spawn PTY session")?;
+        let shell_name = std::path::Path::new(session.program())
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .unwrap_or("shell")
+            .to_string();
         let pty_writer = session.writer().context("failed to acquire PTY writer")?;
 
         // Spawn a dedicated PTY reader thread for this tab/pane.
@@ -83,12 +87,6 @@ impl FerrumWindow {
             security: SecurityGuard::new(),
             scrollbar: ScrollbarState::new(),
         };
-
-        let shell_name = std::path::Path::new(&shell)
-            .file_stem()
-            .and_then(|n| n.to_str())
-            .unwrap_or("shell")
-            .to_string();
 
         let is_renamed = params.title.is_some();
         let tab_title = params

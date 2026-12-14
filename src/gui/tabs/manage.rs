@@ -198,8 +198,12 @@ impl FerrumWindow {
         };
 
         // Spawn a new PTY session.
-        let shell = pty::default_shell();
-        let session = match pty::Session::spawn(&shell, rows as u16, cols as u16, cwd.as_deref())
+        let session = match pty::Session::spawn_configured(
+            config.terminal.shell.as_ref(),
+            rows as u16,
+            cols as u16,
+            cwd.as_deref(),
+        )
             .context("failed to spawn PTY session for new pane")
         {
             Ok(s) => s,

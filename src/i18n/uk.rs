@@ -44,6 +44,8 @@ static UK: Translations = Translations {
     terminal_language_label: "Мова:",
     terminal_max_scrollback_label: "Макс. прокрутка:",
     terminal_cursor_blink_label: "Мерехтіння курсора (мс):",
+    terminal_profile_label: "Профіль оболонки:",
+    terminal_profile_default: "Системна за замовчуванням",
 
     // --- Layout tab ---
     layout_window_padding_label: "Відступ вікна:",

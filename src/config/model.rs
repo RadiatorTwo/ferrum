@@ -56,6 +56,8 @@ impl FontConfig {
 pub(crate) struct TerminalConfig {
     pub max_scrollback: usize,
     pub cursor_blink_interval_ms: u64,
+    /// Shell started in new tabs and panes. `None` uses the system default shell.
+    pub shell: Option<ShellCommand>,
 }
 
 impl Default for TerminalConfig {
@@ -63,6 +65,24 @@ impl Default for TerminalConfig {
         Self {
             max_scrollback: 30_000,
             cursor_blink_interval_ms: 500,
+            shell: None,
+        }
+    }
+}
+
+/// A shell program plus the arguments it is started with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ShellCommand {
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+impl ShellCommand {
+    pub(crate) fn new(program: impl Into<String>) -> Self {
+        Self {
+            program: program.into(),
+            args: Vec::new(),
         }
     }
 }
@@ -243,6 +263,26 @@ mod tests {
         assert_eq!(config.theme, ThemeChoice::FerrumLight);
         assert_eq!(config.font.size, 14.0);
         assert_eq!(config.terminal.max_scrollback, 30_000);
+        assert_eq!(config.terminal.shell, None);
+    }
+
+    #[test]
+    fn shell_command_round_trip() {
+        let mut config = AppConfig::default();
+        config.terminal.shell = Some(ShellCommand {
+            program: "bash.exe".to_string(),
+            args: vec!["--login".to_string(), "-i".to_string()],
+        });
+        let serialized = ron::to_string(&config).expect("serialize");
+        let deserialized: AppConfig = ron::from_str(&serialized).expect("deserialize");
+        assert_eq!(deserialized.terminal.shell, config.terminal.shell);
+    }
+
+    #[test]
+    fn shell_command_args_default_to_empty() {
+        let partial = "(terminal: (shell: Some((program: \"/bin/zsh\"))))";
+        let config: AppConfig = ron::from_str(partial).expect("deserialize partial");
+        assert_eq!(config.terminal.shell, Some(ShellCommand::new("/bin/zsh")));
     }
 
     #[test]

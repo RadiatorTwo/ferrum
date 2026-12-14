@@ -46,6 +46,10 @@ pub struct Translations {
     pub terminal_language_label: &'static str,
     pub terminal_max_scrollback_label: &'static str,
     pub terminal_cursor_blink_label: &'static str,
+    /// Label of the shell profile dropdown in the Terminal settings tab.
+    pub terminal_profile_label: &'static str,
+    /// Profile dropdown entry that uses the operating system's default shell.
+    pub terminal_profile_default: &'static str,
 
     // --- Layout tab ---
     pub layout_window_padding_label: &'static str,
@@ -143,6 +147,8 @@ impl Translations {
             self.terminal_language_label,
             self.terminal_max_scrollback_label,
             self.terminal_cursor_blink_label,
+            self.terminal_profile_label,
+            self.terminal_profile_default,
             self.layout_window_padding_label,
             self.layout_pane_padding_label,
             self.layout_scrollbar_width_label,

@@ -44,6 +44,8 @@ static EN: Translations = Translations {
     terminal_language_label: "Language:",
     terminal_max_scrollback_label: "Max Scrollback:",
     terminal_cursor_blink_label: "Cursor Blink (ms):",
+    terminal_profile_label: "Shell Profile:",
+    terminal_profile_default: "System Default",
 
     // --- Layout tab ---
     layout_window_padding_label: "Window Padding:",

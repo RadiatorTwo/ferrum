@@ -2,6 +2,7 @@ use crate::config::{
     AppConfig, FontConfig, FontFamily, LayoutConfig, SecurityMode, SecuritySettings,
     TerminalConfig, ThemeChoice, UpdatesConfig,
 };
+use crate::pty::profiles::{self, ShellProfile};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, Ordering};
 use std::sync::{mpsc, Mutex};
 
@@ -269,6 +270,7 @@ mod id {
     pub const SCROLLBACK_EDIT: i32 = 401;
     pub const CURSOR_BLINK_UPDOWN: i32 = 402;
     pub const CURSOR_BLINK_EDIT: i32 = 403;
+    pub const SHELL_PROFILE_COMBO: i32 = 409;
     // Layout
     pub const WIN_PADDING_UPDOWN: i32 = 500;
     pub const WIN_PADDING_EDIT: i32 = 501;
@@ -313,6 +315,8 @@ struct Win32State {
     scrollback_edit: HWND,
     cursor_blink_updown: HWND,
     cursor_blink_edit: HWND,
+    shell_profile_combo: HWND,
+    shell_profiles: Vec<ShellProfile>,
     // Layout tab
     win_padding_updown: HWND,
     win_padding_edit: HWND,
@@ -649,7 +653,10 @@ fn on_command(state: &Win32State, wparam: WPARAM) {
                 crate::update_installer::spawn_installer(&tag);
             }
         }
-        (id::FONT_FAMILY_COMBO | id::THEME_COMBO | id::LANGUAGE_COMBO, CBN_SELCHANGE) => {
+        (
+            id::FONT_FAMILY_COMBO | id::THEME_COMBO | id::LANGUAGE_COMBO | id::SHELL_PROFILE_COMBO,
+            CBN_SELCHANGE,
+        ) => {
             let config = build_config(state);
             state.tx.send(config).ok();
         }
@@ -796,6 +803,17 @@ unsafe fn create_controls(
         label_text: t.terminal_cursor_blink_label, x: x0, y: y0 + sp * 2,
         range_min: 0, range_max: blink_range_max, initial: blink_initial as i32,
         updown_id: id::CURSOR_BLINK_UPDOWN, edit_id: id::CURSOR_BLINK_EDIT,
+    });
+    terminal_page.append(&mut ctrls);
+
+    // Shell profile combo
+    let current_shell = config.terminal.shell.as_ref();
+    let shell_profiles = profiles::shell_profiles(t.terminal_profile_default, current_shell);
+    let (shell_profile_combo, mut ctrls) = create_combo_row(&ctx, &ComboRowParams {
+        label_text: t.terminal_profile_label, x: x0, y: y0 + sp * 3,
+        options: &profiles::profile_names(&shell_profiles),
+        selected: profiles::profile_index(&shell_profiles, current_shell),
+        combo_id: id::SHELL_PROFILE_COMBO,
     });
     terminal_page.append(&mut ctrls);
 
@@ -978,6 +996,8 @@ unsafe fn create_controls(
         scrollback_edit,
         cursor_blink_updown,
         cursor_blink_edit,
+        shell_profile_combo,
+        shell_profiles,
         win_padding_updown,
         win_padding_edit,
         pane_padding_updown,
@@ -1216,6 +1236,10 @@ fn build_config(state: &Win32State) -> AppConfig {
             terminal: TerminalConfig {
                 max_scrollback: scrollback,
                 cursor_blink_interval_ms: cursor_blink,
+                shell: profiles::profile_command(
+                    &state.shell_profiles,
+                    SendMessageW(state.shell_profile_combo, CB_GETCURSEL, 0, 0) as usize,
+                ),
             },
             layout: LayoutConfig {
                 window_padding: win_padding,
@@ -1363,6 +1387,8 @@ fn reset_controls(state: &Win32State) {
         SendMessageW(state.scrollback_updown, UDM_SETPOS32, 0, (d.terminal.max_scrollback / TerminalConfig::SCROLLBACK_STEP) as LPARAM);
         let blink_pos = (d.terminal.cursor_blink_interval_ms as i64 - TerminalConfig::BLINK_MS_MIN as i64) / TerminalConfig::BLINK_MS_STEP as i64;
         SendMessageW(state.cursor_blink_updown, UDM_SETPOS32, 0, blink_pos as LPARAM);
+        let shell_idx = profiles::profile_index(&state.shell_profiles, d.terminal.shell.as_ref());
+        SendMessageW(state.shell_profile_combo, CB_SETCURSEL, shell_idx, 0);
 
         // Layout
         SendMessageW(state.win_padding_updown, UDM_SETPOS32, 0, d.layout.window_padding as LPARAM);

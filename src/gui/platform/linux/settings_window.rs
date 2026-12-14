@@ -2,6 +2,7 @@ use crate::config::{
     AppConfig, FontConfig, FontFamily, LayoutConfig, SecurityMode, SecuritySettings,
     TerminalConfig, ThemeChoice, UpdatesConfig,
 };
+use crate::pty::profiles::{self, ShellProfile};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -115,8 +116,8 @@ fn build_window(config: &AppConfig, tx: mpsc::Sender<AppConfig>, initial_tab: us
     notebook.append_page(&theme_box, Some(&Label::new(Some(t.settings_tab_theme))));
 
     // ── Terminal tab ─────────────────────────────────────────────────
-    let (terminal_box, language_combo, scrollback_spin, cursor_blink_spin) = build_terminal_tab(config, t);
-    notebook.append_page(&terminal_box, Some(&Label::new(Some(t.settings_tab_terminal))));
+    let terminal_tab = build_terminal_tab(config, t);
+    notebook.append_page(&terminal_tab.vbox, Some(&Label::new(Some(t.settings_tab_terminal))));
 
     // ── Layout tab ───────────────────────────────────────────────────
     let (layout_box, win_padding_spin, pane_padding_spin, scrollbar_spin, tab_bar_spin) =
@@ -169,9 +170,11 @@ fn build_window(config: &AppConfig, tx: mpsc::Sender<AppConfig>, initial_tab: us
         font_family: font_family_combo,
         line_padding: line_padding_spin,
         theme: theme_combo,
-        language: language_combo,
-        scrollback: scrollback_spin,
-        cursor_blink: cursor_blink_spin,
+        language: terminal_tab.language,
+        scrollback: terminal_tab.scrollback,
+        cursor_blink: terminal_tab.cursor_blink,
+        shell_profile: terminal_tab.shell_profile,
+        shell_profiles: terminal_tab.shell_profiles,
         win_padding: win_padding_spin,
         pane_padding: pane_padding_spin,
         scrollbar: scrollbar_spin,
@@ -218,8 +221,13 @@ fn build_window(config: &AppConfig, tx: mpsc::Sender<AppConfig>, initial_tab: us
         spin.connect_value_changed(move |_| send());
     }
 
-    // Connect DropDown selection-changed for font family, theme, and language.
-    for combo in [&controls.font_family, &controls.theme, &controls.language] {
+    // Connect DropDown selection-changed for font family, theme, language and shell profile.
+    for combo in [
+        &controls.font_family,
+        &controls.theme,
+        &controls.language,
+        &controls.shell_profile,
+    ] {
         let send = build_and_send.clone();
         combo.connect_selected_notify(move |_| send());
     }
@@ -443,7 +451,17 @@ fn build_theme_tab(config: &AppConfig, t: &crate::i18n::Translations) -> (gtk4::
     (vbox, combo)
 }
 
-fn build_terminal_tab(config: &AppConfig, t: &crate::i18n::Translations) -> (gtk4::Box, DropDown, SpinButton, SpinButton) {
+/// Widgets of the Terminal tab that the settings window reads back.
+struct TerminalTab {
+    vbox: gtk4::Box,
+    language: DropDown,
+    scrollback: SpinButton,
+    cursor_blink: SpinButton,
+    shell_profile: DropDown,
+    shell_profiles: Vec<ShellProfile>,
+}
+
+fn build_terminal_tab(config: &AppConfig, t: &crate::i18n::Translations) -> TerminalTab {
     let vbox = tab_vbox();
 
     let language = labeled_combo(
@@ -471,7 +489,23 @@ fn build_terminal_tab(config: &AppConfig, t: &crate::i18n::Translations) -> (gtk
         0,
     );
 
-    (vbox, language, scrollback, cursor_blink)
+    let current_shell = config.terminal.shell.as_ref();
+    let shell_profiles = profiles::shell_profiles(t.terminal_profile_default, current_shell);
+    let shell_profile = labeled_combo(
+        &vbox,
+        t.terminal_profile_label,
+        &profiles::profile_names(&shell_profiles),
+        profiles::profile_index(&shell_profiles, current_shell),
+    );
+
+    TerminalTab {
+        vbox,
+        language,
+        scrollback,
+        cursor_blink,
+        shell_profile,
+        shell_profiles,
+    }
 }
 
 fn build_layout_tab(
@@ -681,6 +715,8 @@ struct Controls {
     language: DropDown,
     scrollback: SpinButton,
     cursor_blink: SpinButton,
+    shell_profile: DropDown,
+    shell_profiles: Vec<ShellProfile>,
     win_padding: SpinButton,
     pane_padding: SpinButton,
     scrollbar: SpinButton,
@@ -713,6 +749,7 @@ fn build_config(c: &Controls) -> AppConfig {
         terminal: TerminalConfig {
             max_scrollback: c.scrollback.value() as usize,
             cursor_blink_interval_ms: c.cursor_blink.value() as u64,
+            shell: profiles::profile_command(&c.shell_profiles, c.shell_profile.selected() as usize),
         },
         layout: LayoutConfig {
             window_padding: c.win_padding.value() as u32,
@@ -805,6 +842,8 @@ fn reset_controls(c: &Controls) {
     c.language.set_selected(crate::i18n::Locale::default().index() as u32);
     c.scrollback.set_value(d.terminal.max_scrollback as f64);
     c.cursor_blink.set_value(d.terminal.cursor_blink_interval_ms as f64);
+    let shell_idx = profiles::profile_index(&c.shell_profiles, d.terminal.shell.as_ref());
+    c.shell_profile.set_selected(shell_idx as u32);
 
     c.win_padding.set_value(d.layout.window_padding as f64);
     c.pane_padding.set_value(d.layout.pane_inner_padding as f64);
