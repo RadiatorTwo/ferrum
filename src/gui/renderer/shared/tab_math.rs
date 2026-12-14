@@ -524,8 +524,8 @@ mod tests {
     fn title_chars_decrease_with_close_button() {
         let m = default_metrics();
         let tw = 240;
-        let without_close = tab_title_max_chars(&m, tw, false, 0);
-        let with_close = tab_title_max_chars(&m, tw, true, 0);
+        let without_close = tab_title_max_chars(&m, tw, false);
+        let with_close = tab_title_max_chars(&m, tw, true);
         assert!(without_close >= with_close);
     }
 
@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn title_chars_zero_for_very_narrow_tab() {
         let m = default_metrics();
-        assert_eq!(tab_title_max_chars(&m, 0, true, 0), 0);
+        assert_eq!(tab_title_max_chars(&m, 0, true), 0);
     }
 
     #[cfg(not(target_os = "macos"))]
