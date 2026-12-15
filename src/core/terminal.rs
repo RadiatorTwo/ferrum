@@ -649,7 +649,9 @@ impl Perform for Terminal {
                     return;
                 }
                 let uri = String::from_utf8_lossy(params[1]);
-                self.cwd = parse_osc7_uri(&uri);
+                self.cwd = uri
+                    .strip_prefix("kitty-shell-cwd://")
+                    .map_or_else(|| parse_file_uri(&uri), parse_local_uri_path);
             }
             // OSC 52: clipboard write — params[1] is selection (ignored), params[2] is base64 data
             b"52" => {
@@ -772,10 +774,13 @@ impl Perform for Terminal {
     }
 }
 
-fn parse_osc7_uri(uri: &str) -> Option<String> {
-    let after_scheme = uri
-        .strip_prefix("file://")
-        .or_else(|| uri.strip_prefix("kitty-shell-cwd://"))?;
+/// Returns the path of a `file://` URI that refers to this machine.
+pub(super) fn parse_file_uri(uri: &str) -> Option<String> {
+    uri.strip_prefix("file://").and_then(parse_local_uri_path)
+}
+
+/// Parses the `host/path` part of a URI and returns the decoded path.
+fn parse_local_uri_path(after_scheme: &str) -> Option<String> {
     let idx = after_scheme.find('/')?;
     let (hostname, path) = after_scheme.split_at(idx);
     if !is_local_hostname(hostname) {

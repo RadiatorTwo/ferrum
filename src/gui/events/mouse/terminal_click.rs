@@ -1,6 +1,5 @@
 use crate::core::PageCoord;
 use crate::gui::*;
-use super::update_banner::open_url;
 
 impl FerrumWindow {
     fn update_terminal_click_streak(&mut self, pos: Position) -> u8 {
@@ -31,11 +30,22 @@ impl FerrumWindow {
             return;
         }
 
+        if state == ElementState::Pressed {
+            self.pressed_link = self.link_under_mouse();
+        }
+
         // Terminal area click
         let (row, col) = self.pixel_to_grid(mx, my);
 
         // Mouse reporting mode (Shift overrides to selection)
         if self.is_mouse_reporting() && !self.modifiers.shift_key() {
+            // Clicks on links are ours, the program sees neither press nor release.
+            if self.pressed_link.is_some() {
+                if state == ElementState::Released {
+                    self.open_pressed_link();
+                }
+                return;
+            }
             match state {
                 ElementState::Pressed => {
                     self.is_selecting = true; // track for drag reporting
@@ -67,15 +77,6 @@ impl FerrumWindow {
             ElementState::Pressed => {
                 self.is_selecting = true;
                 self.keyboard_selection_anchor = None;
-
-                if self.modifiers.control_key() && !self.is_mouse_reporting()
-                    && let Some(leaf) = self.tabs[idx].focused_leaf()
-                    && let Some(cell) = leaf.terminal.screen.viewport_row(row).cells.get(col)
-                    && let Some(url) = leaf.terminal.hyperlink_url(cell.hyperlink_id) {
-                    open_url(url);
-                    self.is_selecting = false;
-                    return;
-                }
 
                 if self.modifiers.shift_key() {
                     self.click_streak = 0;
@@ -127,7 +128,7 @@ impl FerrumWindow {
 
                 self.is_selecting = false;
                 self.selection_anchor = None;
-                if should_move_cursor {
+                if !self.open_pressed_link() && should_move_cursor {
                     // No drag happened: treat as click-to-cursor.
                     self.move_cursor_to(row, col);
                 }

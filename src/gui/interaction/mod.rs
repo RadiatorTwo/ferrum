@@ -1,6 +1,7 @@
 mod clipboard;
 mod cursor_move;
 mod geometry;
+mod links;
 mod mouse_reporting;
 mod selection;
 

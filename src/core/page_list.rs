@@ -98,6 +98,17 @@ impl PageList {
         &self.scrollback[idx]
     }
 
+    /// Returns the row at an absolute index (scrollback first, then viewport).
+    pub fn row(&self, abs_row: usize) -> Option<&PageRow> {
+        if abs_row >= self.total_rows() {
+            return None;
+        }
+        Some(match abs_row.checked_sub(self.viewport_start_abs()) {
+            Some(vrow) => self.viewport_row(vrow),
+            None => self.scrollback_row(abs_row),
+        })
+    }
+
     // ── Copy / scroll within viewport ─────────────────────────────────────────
 
     /// Copy a viewport row to another viewport row.

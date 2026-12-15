@@ -83,6 +83,10 @@ impl FerrumWindow {
         self.refresh_tab_bar_visibility();
         self.apply_pending_resize();
         self.advance_ui_animations();
+        // New output or scrolling may have moved the link away from the mouse.
+        if self.hovered_link.is_some() {
+            self.update_hovered_link();
+        }
         self.render_frame();
     }
 

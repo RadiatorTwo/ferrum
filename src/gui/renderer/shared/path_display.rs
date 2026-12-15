@@ -83,7 +83,8 @@ pub fn replace_home_prefix(path: &str) -> String {
     }
 }
 
-fn home_dir() -> String {
+/// Returns the user's home directory, or an empty string if it is unknown.
+pub fn home_dir() -> String {
     #[cfg(unix)]
     {
         std::env::var("HOME").unwrap_or_default()

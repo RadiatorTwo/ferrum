@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use crate::core::CursorStyle;
+use crate::core::{CursorStyle, Link};
 use pane::{DIVIDER_WIDTH, PaneLeaf, PaneNode, PaneRect, SplitDirection, split_rect};
 use renderer::traits::Renderer;
 use renderer::{RenderTarget, ScrollbarState};
@@ -88,6 +88,8 @@ impl TabBarFrameState {
 /// remaining `FerrumWindow` fields.
 pub(in super) struct FrameParams<'a> {
     pub tab: Option<&'a TabState>,
+    /// Link under the mouse in the focused pane.
+    pub hovered_link: Option<&'a Link>,
     pub cursor_blink_start: Instant,
     pub cursor_blink_interval_ms: u64,
     /// When `true`, the terminal text cursor is not drawn.
@@ -113,6 +115,7 @@ pub(in super) struct FrameParams<'a> {
 pub(in super) struct FrameParamsInput<'a> {
     pub tabs: &'a [TabState],
     pub active_tab: usize,
+    pub hovered_link: Option<&'a Link>,
     pub cursor_blink_start: Instant,
     pub cursor_blink_interval_ms: u64,
     pub sigwinch_deadline: Option<Instant>,
@@ -136,6 +139,7 @@ macro_rules! make_frame_params_input {
         $crate::gui::events::render_shared::FrameParamsInput {
             tabs: &$self.tabs,
             active_tab: $self.active_tab,
+            hovered_link: $self.hovered_link.as_ref(),
             cursor_blink_start: $self.cursor_blink_start,
             cursor_blink_interval_ms: $self.cursor_blink_interval_ms,
             sigwinch_deadline: $self.sigwinch_deadline,
@@ -170,6 +174,7 @@ pub(in super) fn build_frame_params<'a>(
 ) -> FrameParams<'a> {
     FrameParams {
         tab: input.tabs.get(input.active_tab),
+        hovered_link: input.hovered_link,
         cursor_blink_start: input.cursor_blink_start,
         cursor_blink_interval_ms: input.cursor_blink_interval_ms,
         suppress_cursor: input.sigwinch_deadline.is_some(),
@@ -371,16 +376,16 @@ pub(in super) fn draw_frame_content(
 
     // 1) Draw terminal content — single-pane fast path or multi-pane loop.
     if let Some(tab) = params.tab {
+        let tab_bar_h = renderer.tab_bar_height_px();
+        let padding = renderer.window_padding_px();
+        let terminal_rect = PaneRect {
+            x: padding,
+            y: tab_bar_h + padding,
+            width: (bw as u32).saturating_sub(padding * 2),
+            height: (bh as u32).saturating_sub(tab_bar_h + padding * 2),
+        };
         if tab.has_multiple_panes() {
             // Multi-pane: compute layout and render each pane into its rect.
-            let tab_bar_h = renderer.tab_bar_height_px();
-            let padding = renderer.window_padding_px();
-            let terminal_rect = PaneRect {
-                x: padding,
-                y: tab_bar_h + padding,
-                width: (bw as u32).saturating_sub(padding * 2),
-                height: (bh as u32).saturating_sub(tab_bar_h + padding * 2),
-            };
             let divider_px = DIVIDER_WIDTH;
             let pane_pad = renderer.pane_inner_padding_px();
             let pane_layout = tab.pane_tree.layout(terminal_rect, divider_px);
@@ -405,6 +410,10 @@ pub(in super) fn draw_frame_content(
                         content,
                         fg_dim,
                     );
+
+                    if is_focused && let Some(link) = params.hovered_link {
+                        draw_hovered_link(renderer, &mut target, link, leaf, content);
+                    }
 
                     // Cursor.
                     if cursor_should_draw(params, leaf, is_focused) {
@@ -449,6 +458,10 @@ pub(in super) fn draw_frame_content(
                     leaf.selection.as_ref(),
                     leaf.scroll_offset,
                 );
+
+                if let Some(link) = params.hovered_link {
+                    draw_hovered_link(renderer, &mut target, link, leaf, terminal_rect);
+                }
 
                 // Cursor.
                 if cursor_should_draw(params, leaf, true) {
@@ -511,6 +524,45 @@ pub(in super) fn draw_frame_content(
     // 7) Draw update banner (when available).
     if let Some(ref banner) = params.update_banner {
         renderer.draw_update_banner(&mut target, banner);
+    }
+}
+
+/// Thickness of the underline below a hovered link, in physical pixels.
+const LINK_UNDERLINE_HEIGHT: u32 = 2;
+
+/// Underlines the visible rows of `link`. `content` is the pane's text area.
+fn draw_hovered_link(
+    renderer: &mut dyn Renderer,
+    target: &mut RenderTarget<'_>,
+    link: &Link,
+    leaf: &PaneLeaf,
+    content: PaneRect,
+) {
+    let screen = &leaf.terminal.screen;
+    let first_row = screen.scrollback_len().saturating_sub(leaf.scroll_offset);
+    let (cell_w, cell_h) = (renderer.cell_width(), renderer.cell_height());
+    for run in &link.runs {
+        let Some(row) = run.abs_row.checked_sub(first_row) else {
+            continue;
+        };
+        if row >= screen.viewport_rows() {
+            continue;
+        }
+        let left = (run.cols.start as u32 * cell_w).min(content.width);
+        let right = (run.cols.end as u32 * cell_w).min(content.width);
+        let bottom = (row as u32 + 1) * cell_h;
+        if bottom > content.height {
+            continue;
+        }
+        renderer.draw_link_underline(
+            target,
+            PaneRect {
+                x: content.x + left,
+                y: content.y + bottom - LINK_UNDERLINE_HEIGHT,
+                width: right - left,
+                height: LINK_UNDERLINE_HEIGHT,
+            },
+        );
     }
 }
 

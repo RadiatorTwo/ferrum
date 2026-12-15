@@ -102,6 +102,9 @@ pub trait Renderer {
     ) {
     }
 
+    /// Draws the underline of the link under the mouse into the given pixel rectangle.
+    fn draw_link_underline(&mut self, target: &mut RenderTarget<'_>, rect: PaneRect);
+
     /// Renders the scrollbar within a pane sub-rectangle.
     ///
     /// Default implementation is a no-op (GPU renderer overrides separately).

@@ -1,5 +1,6 @@
 use winit::event::ElementState;
 
+use crate::gui::opener::open_url;
 use crate::gui::renderer::shared::banner_layout::compute_update_banner_layout;
 use crate::gui::renderer::shared::tab_math::TabLayoutMetrics;
 use crate::gui::state::UpdateInstallState;
@@ -105,17 +106,4 @@ impl FerrumWindow {
         self.window.request_redraw();
         crate::update_installer::spawn_installer(&release.tag_name);
     }
-}
-
-/// Opens a URL in the system default browser.
-pub(super) fn open_url(url: &str) {
-    #[cfg(target_os = "macos")]
-    std::process::Command::new("open").arg(url).spawn().ok();
-    #[cfg(target_os = "windows")]
-    std::process::Command::new("cmd")
-        .args(["/c", "start", url])
-        .spawn()
-        .ok();
-    #[cfg(target_os = "linux")]
-    std::process::Command::new("xdg-open").arg(url).spawn().ok();
 }

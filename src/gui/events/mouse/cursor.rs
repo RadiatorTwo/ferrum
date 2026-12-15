@@ -57,6 +57,7 @@ impl FerrumWindow {
     pub(crate) fn on_cursor_moved(&mut self, position: winit::dpi::PhysicalPosition<f64>) {
         let (mx, my) = self.normalized_window_pos(position.x, position.y);
         self.mouse_pos = (mx, my);
+        self.hovered_link = None;
         let tab_bar_height = self.backend.tab_bar_height_px() as f64;
 
         // On non-macOS, check resize edges BEFORE any other hit testing.
@@ -126,6 +127,8 @@ impl FerrumWindow {
             return;
         }
         self.update_scrollbar_hover(mx, my, tab_bar_height);
+
+        self.update_hovered_link();
 
         let (row, col) = self.pixel_to_grid(mx, my);
 

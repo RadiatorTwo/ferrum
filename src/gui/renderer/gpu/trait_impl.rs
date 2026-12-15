@@ -139,6 +139,17 @@ impl traits::Renderer for GpuRenderer {
         self.render_scrollbar_in_rect_impl(state, rect);
     }
 
+    fn draw_link_underline(&mut self, _target: &mut RenderTarget<'_>, rect: PaneRect) {
+        self.push_rect(
+            rect.x as f32,
+            rect.y as f32,
+            rect.width as f32,
+            rect.height as f32,
+            self.palette.default_fg.to_pixel(),
+            1.0,
+        );
+    }
+
     fn draw_pane_divider(&mut self, rect: PaneRect) {
         self.push_rect(
             rect.x as f32,

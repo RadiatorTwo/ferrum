@@ -3,6 +3,7 @@ mod input;
 mod interaction;
 mod lifecycle;
 mod menus;
+mod opener;
 mod pane;
 mod platform;
 mod renderer;
@@ -71,6 +72,8 @@ impl FerrumWindow {
             last_click_pos: Position { row: 0, col: 0 },
             click_streak: 0,
             selection_anchor: None,
+            hovered_link: None,
+            pressed_link: None,
             keyboard_selection_anchor: None,
             selection_drag_mode: SelectionDragMode::Character,
             hovered_tab: None,

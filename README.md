@@ -70,6 +70,8 @@ sudo rpm -i ferrum-*.x86_64.rpm
   startup, no manual setup
 - **Tab detach** — drag a tab out of the bar to tear it off into a standalone window; the new window
   follows the cursor without release-and-re-grab
+- **Clickable links** - click a URL or a file path to open it. Programs and scripts are only shown in the
+  file manager. Hold `Cmd/Ctrl` while clicking inside programs that use the mouse or on the line you are typing
 - **Always-on-top** — pin a window to float above all other apps
 - **Windows Unix aliases** — `ls`, `grep`, `cat`, `rm`, `find` and more work in cmd.exe out of the box;
   embedded in the binary, no external tools needed

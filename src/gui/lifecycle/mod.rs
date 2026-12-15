@@ -82,6 +82,8 @@ impl ApplicationHandler for App {
                 win.modifiers = ModifiersState::empty();
                 win.is_selecting = false;
                 win.selection_anchor = None;
+                win.hovered_link = None;
+                win.pressed_link = None;
                 win.keyboard_selection_anchor = None;
                 win.selection_drag_mode = SelectionDragMode::Character;
                 win.click_streak = 0;
@@ -117,6 +119,8 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 win.modifiers = modifiers.state();
+                win.update_hovered_link();
+                should_redraw = true;
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 win.on_keyboard_input(&event, &mut self.next_tab_id, &self.tx, &self.config);
@@ -127,6 +131,7 @@ impl ApplicationHandler for App {
                 should_redraw = true;
             }
             WindowEvent::CursorLeft { .. } => {
+                win.hovered_link = None;
                 win.hovered_tab = None;
                 win.resize_direction = None;
                 #[cfg(not(target_os = "macos"))]

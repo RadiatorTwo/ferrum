@@ -1,5 +1,6 @@
 mod color;
 mod grapheme_cell;
+mod link;
 mod page;
 mod page_list;
 mod position;
@@ -11,6 +12,7 @@ pub mod terminal;
 
 pub use color::Color;
 pub use grapheme_cell::{GraphemeCell, UnderlineStyle};
+pub use link::{Link, LinkTarget};
 pub use page::{Page, PageRow, PAGE_SIZE};
 pub use page_list::PageList;
 pub use position::Position;

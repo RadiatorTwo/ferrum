@@ -5,7 +5,7 @@ use std::time::Instant;
 use muda::MenuId;
 
 use crate::config::AppConfig;
-use crate::core::PageCoord;
+use crate::core::{Link, PageCoord};
 use super::*;
 
 /// PTY event tagged with the source tab id and pane id.
@@ -208,6 +208,10 @@ pub(super) struct FerrumWindow {
     pub(super) last_click_pos: Position,
     pub(super) click_streak: u8,
     pub(super) selection_anchor: Option<PageCoord>,
+    /// Link under the mouse, highlighted while a click would open it.
+    pub(super) hovered_link: Option<Link>,
+    /// Link on which the left button was pressed, opened on release.
+    pub(super) pressed_link: Option<Link>,
     pub(super) keyboard_selection_anchor: Option<PageCoord>,
     pub(super) selection_drag_mode: SelectionDragMode,
     pub(super) hovered_tab: Option<usize>,

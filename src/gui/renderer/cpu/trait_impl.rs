@@ -104,6 +104,18 @@ impl traits::Renderer for CpuRenderer {
         CpuRenderer::draw_cursor_in_rect(self, target, row, col, screen, style, rect);
     }
 
+    fn draw_link_underline(&mut self, target: &mut RenderTarget<'_>, rect: PaneRect) {
+        let color = self.palette.default_fg.to_pixel();
+        let left = (rect.x as usize).min(target.width);
+        let right = ((rect.x + rect.width) as usize).min(target.width);
+        for y in rect.y as usize..((rect.y + rect.height) as usize).min(target.height) {
+            let row = y * target.width;
+            if let Some(pixels) = target.buffer.get_mut(row + left..row + right) {
+                pixels.fill(color);
+            }
+        }
+    }
+
     fn render_scrollbar_in_rect(
         &mut self,
         target: &mut RenderTarget<'_>,
