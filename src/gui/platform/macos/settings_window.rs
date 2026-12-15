@@ -14,7 +14,8 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::ffi::{class_addMethod, class_replaceMethod, object_getClass, sel_registerName};
 use crate::config::{
-    AppConfig, FontConfig, FontFamily, LayoutConfig, NewlineKey, SecurityMode, SecuritySettings,
+    AppConfig, FontAntialiasing, FontConfig, FontFamily, FontWeight, LayoutConfig, NewlineKey,
+    SecurityMode, SecuritySettings,
     TerminalConfig, UpdatesConfig,
     ThemeChoice,
 };
@@ -38,6 +39,8 @@ struct NativeSettingsState {
     font_family_popup: Retained<NSPopUpButton>,
     line_padding_stepper: Retained<NSStepper>,
     line_padding_field: Retained<NSTextField>,
+    font_weight_popup: Retained<NSPopUpButton>,
+    font_antialiasing_popup: Retained<NSPopUpButton>,
     // Theme
     theme_popup: Retained<NSPopUpButton>,
     // Terminal
@@ -271,6 +274,12 @@ fn build_config_from_controls(state: &NativeSettingsState) -> AppConfig {
                 state.font_family_popup.indexOfSelectedItem() as usize,
             ),
             line_padding: state.line_padding_stepper.integerValue() as u32,
+            weight: FontWeight::from_index(
+                state.font_weight_popup.indexOfSelectedItem().max(0) as usize,
+            ),
+            antialiasing: FontAntialiasing::from_index(
+                state.font_antialiasing_popup.indexOfSelectedItem().max(0) as usize,
+            ),
         },
         theme: match state.theme_popup.indexOfSelectedItem() {
             0 => ThemeChoice::FerrumDark,
@@ -483,6 +492,12 @@ pub fn reset_controls_to_defaults() {
         .line_padding_stepper
         .setIntegerValue(defaults.font.line_padding as isize);
     state.font_family_popup.selectItemAtIndex(0); // JetBrainsMono = default
+    state
+        .font_weight_popup
+        .selectItemAtIndex(defaults.font.weight.index() as isize);
+    state
+        .font_antialiasing_popup
+        .selectItemAtIndex(defaults.font.antialiasing.index() as isize);
     state.theme_popup.selectItemAtIndex(0); // FerrumDark = default
     state.language_popup.selectItemAtIndex(crate::i18n::Locale::default().index() as isize);
     state
@@ -781,6 +796,24 @@ pub fn open_settings_window(config: &AppConfig, sender: mpsc::Sender<AppConfig>)
             step: 1.0,
             y_offset: 180.0,
         },
+    );
+
+    let font_weight_popup = create_popup_row(
+        mtm,
+        &font_view,
+        t.font_weight_label,
+        &t.font_weight_names,
+        config.font.weight.index(),
+        130.0,
+    );
+
+    let font_antialiasing_popup = create_popup_row(
+        mtm,
+        &font_view,
+        t.font_antialiasing_label,
+        &t.font_antialiasing_names,
+        config.font.antialiasing.index(),
+        80.0,
     );
 
     font_tab.setView(Some(&font_view));
@@ -1164,6 +1197,10 @@ pub fn open_settings_window(config: &AppConfig, sender: mpsc::Sender<AppConfig>)
         let _: () = msg_send![&font_family_popup, setAction: sel_stepper];
         let _: () = msg_send![&line_padding_stepper, setTarget: &*window];
         let _: () = msg_send![&line_padding_stepper, setAction: sel_stepper];
+        let _: () = msg_send![&font_weight_popup, setTarget: &*window];
+        let _: () = msg_send![&font_weight_popup, setAction: sel_stepper];
+        let _: () = msg_send![&font_antialiasing_popup, setTarget: &*window];
+        let _: () = msg_send![&font_antialiasing_popup, setAction: sel_stepper];
         let _: () = msg_send![&theme_popup, setTarget: &*window];
         let _: () = msg_send![&theme_popup, setAction: sel_stepper];
         let _: () = msg_send![&language_popup, setTarget: &*window];
@@ -1252,6 +1289,8 @@ pub fn open_settings_window(config: &AppConfig, sender: mpsc::Sender<AppConfig>)
         font_family_popup,
         line_padding_stepper,
         line_padding_field,
+        font_weight_popup,
+        font_antialiasing_popup,
         theme_popup,
         language_popup,
         scrollback_stepper,

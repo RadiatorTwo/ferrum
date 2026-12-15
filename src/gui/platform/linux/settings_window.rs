@@ -1,5 +1,6 @@
 use crate::config::{
-    AppConfig, FontConfig, FontFamily, LayoutConfig, NewlineKey, SecurityMode, SecuritySettings,
+    AppConfig, FontAntialiasing, FontConfig, FontFamily, FontWeight, LayoutConfig, NewlineKey,
+    SecurityMode, SecuritySettings,
     TerminalConfig, ThemeChoice, UpdatesConfig,
 };
 use crate::pty::profiles::{self, ShellProfile};
@@ -107,9 +108,8 @@ fn build_window(config: &AppConfig, tx: mpsc::Sender<AppConfig>, initial_tab: us
     let notebook = Notebook::new();
 
     // ── Font tab ─────────────────────────────────────────────────────
-    let (font_box, font_size_spin, font_family_combo, line_padding_spin) =
-        build_font_tab(config, t);
-    notebook.append_page(&font_box, Some(&Label::new(Some(t.settings_tab_font))));
+    let font_tab = build_font_tab(config, t);
+    notebook.append_page(&font_tab.vbox, Some(&Label::new(Some(t.settings_tab_font))));
 
     // ── Theme tab ────────────────────────────────────────────────────
     let (theme_box, theme_combo) = build_theme_tab(config, t);
@@ -166,9 +166,11 @@ fn build_window(config: &AppConfig, tx: mpsc::Sender<AppConfig>, initial_tab: us
     use std::rc::Rc;
 
     let controls = Rc::new(Controls {
-        font_size: font_size_spin,
-        font_family: font_family_combo,
-        line_padding: line_padding_spin,
+        font_size: font_tab.size,
+        font_family: font_tab.family,
+        line_padding: font_tab.line_padding,
+        font_weight: font_tab.weight,
+        font_antialiasing: font_tab.antialiasing,
         theme: theme_combo,
         language: terminal_tab.language,
         scrollback: terminal_tab.scrollback,
@@ -222,10 +224,11 @@ fn build_window(config: &AppConfig, tx: mpsc::Sender<AppConfig>, initial_tab: us
         spin.connect_value_changed(move |_| send());
     }
 
-    // Connect DropDown selection-changed for font family, theme, language, shell profile
-    // and new-line key.
+    // Connect DropDown selection-changed for all dropdowns except the security mode.
     for combo in [
         &controls.font_family,
+        &controls.font_weight,
+        &controls.font_antialiasing,
         &controls.theme,
         &controls.language,
         &controls.shell_profile,
@@ -418,10 +421,20 @@ fn build_window(config: &AppConfig, tx: mpsc::Sender<AppConfig>, initial_tab: us
 
 // ── Tab builders ─────────────────────────────────────────────────────
 
-fn build_font_tab(config: &AppConfig, t: &crate::i18n::Translations) -> (gtk4::Box, SpinButton, DropDown, SpinButton) {
+/// Widgets of the Font tab that the settings window reads back.
+struct FontTab {
+    vbox: gtk4::Box,
+    size: SpinButton,
+    family: DropDown,
+    line_padding: SpinButton,
+    weight: DropDown,
+    antialiasing: DropDown,
+}
+
+fn build_font_tab(config: &AppConfig, t: &crate::i18n::Translations) -> FontTab {
     let vbox = tab_vbox();
 
-    let font_size = labeled_spin(
+    let size = labeled_spin(
         &vbox,
         t.font_size_label,
         config.font.size as f64,
@@ -430,7 +443,7 @@ fn build_font_tab(config: &AppConfig, t: &crate::i18n::Translations) -> (gtk4::B
         f64::from(FontConfig::SIZE_STEP),
         1,
     );
-    let font_family = labeled_combo(
+    let family = labeled_combo(
         &vbox,
         t.font_family_label,
         FontFamily::DISPLAY_NAMES,
@@ -439,7 +452,27 @@ fn build_font_tab(config: &AppConfig, t: &crate::i18n::Translations) -> (gtk4::B
     let line_padding =
         labeled_spin(&vbox, t.font_line_padding_label, config.font.line_padding as f64, 0.0, 10.0, 1.0, 0);
 
-    (vbox, font_size, font_family, line_padding)
+    let weight = labeled_combo(
+        &vbox,
+        t.font_weight_label,
+        &t.font_weight_names,
+        config.font.weight.index(),
+    );
+    let antialiasing = labeled_combo(
+        &vbox,
+        t.font_antialiasing_label,
+        &t.font_antialiasing_names,
+        config.font.antialiasing.index(),
+    );
+
+    FontTab {
+        vbox,
+        size,
+        family,
+        line_padding,
+        weight,
+        antialiasing,
+    }
 }
 
 fn build_theme_tab(config: &AppConfig, t: &crate::i18n::Translations) -> (gtk4::Box, DropDown) {
@@ -722,6 +755,8 @@ struct Controls {
     font_size: SpinButton,
     font_family: DropDown,
     line_padding: SpinButton,
+    font_weight: DropDown,
+    font_antialiasing: DropDown,
     theme: DropDown,
     language: DropDown,
     scrollback: SpinButton,
@@ -753,6 +788,8 @@ fn build_config(c: &Controls) -> AppConfig {
             size: c.font_size.value() as f32,
             family: FontFamily::from_index(c.font_family.selected() as usize),
             line_padding: c.line_padding.value() as u32,
+            weight: FontWeight::from_index(c.font_weight.selected() as usize),
+            antialiasing: FontAntialiasing::from_index(c.font_antialiasing.selected() as usize),
         },
         theme: match c.theme.selected() {
             0 => ThemeChoice::FerrumDark,
@@ -845,6 +882,8 @@ fn reset_controls(c: &Controls) {
     c.font_size.set_value(d.font.size as f64);
     c.font_family.set_selected(d.font.family.index() as u32);
     c.line_padding.set_value(d.font.line_padding as f64);
+    c.font_weight.set_selected(d.font.weight.index() as u32);
+    c.font_antialiasing.set_selected(d.font.antialiasing.index() as u32);
 
     let theme_idx = match d.theme {
         ThemeChoice::FerrumDark => 0,

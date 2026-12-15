@@ -36,6 +36,10 @@ static UK: Translations = Translations {
     font_size_label: "Розмір шрифту:",
     font_family_label: "Сімейство шрифтів:",
     font_line_padding_label: "Відступ рядка:",
+    font_weight_label: "Товщина шрифту:",
+    font_weight_names: ["Звичайна", "Середня", "Жирна", "Дуже жирна"],
+    font_antialiasing_label: "Згладжування:",
+    font_antialiasing_names: ["Автоматично", "Відтінки сірого", "Субпіксельне (LCD)"],
 
     // --- Theme tab ---
     theme_label: "Тема:",

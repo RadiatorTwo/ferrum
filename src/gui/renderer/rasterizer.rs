@@ -1,31 +1,95 @@
 //! Gamma-correct glyph rasterization via swash.
 //!
 //! Provides [`GlyphRasterizer`] which is shared by the GPU atlas and CPU glyph cache.
-//! The rasterization mode (grayscale vs LCD subpixel) is selected from the display
-//! scale factor at creation time and can be updated on `ScaleFactorChanged`.
+//! The rasterization mode (grayscale vs LCD subpixel) follows the antialiasing
+//! setting and the display scale factor, see [`RasterMode::resolve`].
 
+use swash::scale::outline::Outline;
 use swash::scale::{Render, ScaleContext, Source};
-use swash::zeno::Format;
+use swash::zeno::{Format, Point, Vector, Verb};
 use swash::FontRef;
+
+use crate::config::{FontAntialiasing, FontConfig, FontWeight, load_fonts};
+
+/// Horizontal outline shifts (in pixels) for the R, G and B coverage masks on a
+/// display with RGB stripes.
+///
+/// The red stripe sits 1/3 pixel left of the pixel center, so the outline moves
+/// right to sample it, and the other way round for blue. `Format::Subpixel`
+/// shifts in the opposite direction (BGR order), which smears every vertical
+/// stem on RGB displays.
+const RGB_STRIPE_OFFSETS: [f32; 3] = [1.0 / 3.0, 0.0, -1.0 / 3.0];
 
 /// How to rasterize glyph coverage.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RasterMode {
-    /// One byte per pixel. Used on Retina displays (scale_factor >= 2.0).
+    /// One byte per pixel.
     Grayscale,
     /// Three bytes per pixel (R, G, B coverage separately).
-    /// Used on non-Retina displays (scale_factor < 2.0).
     LcdSubpixel,
 }
 
 impl RasterMode {
-    /// Selects the rasterization mode from a winit `scale_factor`.
-    pub fn from_scale_factor(scale: f64) -> Self {
-        if scale >= 2.0 {
-            RasterMode::Grayscale
-        } else {
-            RasterMode::LcdSubpixel
+    /// Selects the rasterization mode for an antialiasing setting.
+    ///
+    /// `Auto` uses grayscale on high-DPI displays (scale factor 2.0 and up).
+    pub fn resolve(antialiasing: FontAntialiasing, scale: f64) -> Self {
+        match antialiasing {
+            FontAntialiasing::Grayscale => RasterMode::Grayscale,
+            FontAntialiasing::Subpixel => RasterMode::LcdSubpixel,
+            FontAntialiasing::Auto if scale >= 2.0 => RasterMode::Grayscale,
+            FontAntialiasing::Auto => RasterMode::LcdSubpixel,
         }
+    }
+}
+
+/// Returns `true` for glyphs that must line up with neighboring cells: box
+/// drawing, block elements and Powerline separators. Thickening them would push
+/// them past the cell edge.
+fn connects_to_neighbor_cells(ch: char) -> bool {
+    matches!(ch, '\u{2500}'..='\u{259F}' | '\u{E0B0}'..='\u{E0D4}')
+}
+
+/// Twice the signed area of the closed polygon through `points`.
+fn signed_area(points: &[Point]) -> f32 {
+    let previous = points.iter().cycle().skip(points.len().saturating_sub(1));
+    points
+        .iter()
+        .zip(previous)
+        .map(|(cur, prev)| (cur.y - prev.y) * (cur.x + prev.x))
+        .sum()
+}
+
+/// Returns the sign that `embolden` needs to thicken `outline` (1.0 or -1.0).
+///
+/// swash 0.2.6 reads the winding direction from one polygon through the points
+/// of all contours. For glyphs with separate parts, such as `i`, that can yield
+/// the wrong direction, and the strokes get thinner. A negative strength undoes
+/// the mistake. The correct direction is the sum over the individual contours.
+fn embolden_sign(outline: &Outline) -> f32 {
+    let points = outline.points();
+    let mut contours_area = 0.0;
+    let mut start = 0;
+    let mut end = 0;
+    for verb in outline.verbs() {
+        match verb {
+            Verb::MoveTo => {
+                contours_area += signed_area(&points[start..end]);
+                start = end;
+                end += 1;
+            }
+            Verb::LineTo => end += 1,
+            Verb::QuadTo => end += 2,
+            Verb::CurveTo => end += 3,
+            Verb::Close => {}
+        }
+    }
+    contours_area += signed_area(&points[start..end]);
+
+    if (signed_area(points) > 0.0) == (contours_area > 0.0) {
+        1.0
+    } else {
+        -1.0
     }
 }
 
@@ -60,6 +124,7 @@ pub struct GlyphRasterizer {
     scale_ctx:     ScaleContext,
     font_data:     &'static [u8],
     fallback_data: Vec<&'static [u8]>,
+    weight:        FontWeight,
     pub font_size: f32,
     pub mode:      RasterMode,
 }
@@ -69,6 +134,7 @@ impl GlyphRasterizer {
     pub fn new(
         font_data:     &'static [u8],
         fallback_data: Vec<&'static [u8]>,
+        weight:        FontWeight,
         font_size:     f32,
         mode:          RasterMode,
     ) -> Self {
@@ -76,9 +142,19 @@ impl GlyphRasterizer {
             scale_ctx: ScaleContext::new(),
             font_data,
             fallback_data,
+            weight,
             font_size,
             mode,
         }
+    }
+
+    /// Creates a rasterizer for the configured font at scale factor 1.0.
+    ///
+    /// `FontMetrics::recompute` adjusts size and mode to the actual display scale.
+    pub fn from_config(font: &FontConfig) -> Self {
+        let (font_data, fallback_data) = load_fonts(font.family);
+        let mode = RasterMode::resolve(font.antialiasing, 1.0);
+        Self::new(font_data, fallback_data, font.weight, font.size, mode)
     }
 
     /// Updates font size and/or raster mode. Call on settings change or DPI change.
@@ -149,7 +225,7 @@ impl GlyphRasterizer {
 
         let format = match self.mode {
             RasterMode::Grayscale    => Format::Alpha,
-            RasterMode::LcdSubpixel  => Format::Subpixel,
+            RasterMode::LcdSubpixel  => Format::CustomSubpixel(RGB_STRIPE_OFFSETS),
         };
 
         let mut scaler = self
@@ -159,8 +235,19 @@ impl GlyphRasterizer {
             .hint(true)
             .build();
 
+        let growth = if self.weight == FontWeight::Normal || connects_to_neighbor_cells(ch) {
+            0.0
+        } else {
+            let outline = scaler.scale_outline(glyph_id)?;
+            embolden_sign(&outline) * self.weight.outline_growth() * render_size
+        };
+
+        // `embolden` also moves the outline by `growth` on both axes. Moving it
+        // back by the same amount keeps the glyph centered in its cell.
         let image = Render::new(&[Source::Outline])
             .format(format)
+            .embolden(growth)
+            .offset(Vector::new(-growth, -growth))
             .render(&mut scaler, glyph_id)?;
 
         let w = image.placement.width;
@@ -172,7 +259,7 @@ impl GlyphRasterizer {
         let coverage = match self.mode {
             RasterMode::Grayscale => GlyphCoverage::Grayscale(image.data),
             RasterMode::LcdSubpixel => {
-                // swash returns RGBA (4 bytes/pixel) for Format::Subpixel —
+                // swash returns RGBA (4 bytes/pixel) for subpixel formats —
                 // take R, G, B coverage and discard the 4th (alpha/padding) byte.
                 let pixels = image.data
                     .chunks_exact(4)
@@ -222,15 +309,97 @@ mod tests {
     }
 
     fn make_rasterizer() -> GlyphRasterizer {
-        GlyphRasterizer::new(jetbrains_mono(), vec![], 14.0, RasterMode::Grayscale)
+        with_weight(FontWeight::Normal)
+    }
+
+    fn with_weight(weight: FontWeight) -> GlyphRasterizer {
+        GlyphRasterizer::new(jetbrains_mono(), vec![], weight, 14.0, RasterMode::Grayscale)
+    }
+
+    /// Returns the summed coverage and its horizontal and vertical center, in
+    /// pixels relative to the cell origin and the baseline.
+    fn ink(r: &mut GlyphRasterizer, ch: char) -> (f32, f32, f32) {
+        let glyph = r.rasterize(ch).expect("glyph should rasterize");
+        let GlyphCoverage::Grayscale(data) = glyph.coverage else {
+            panic!("expected grayscale, got LCD");
+        };
+        let (mut sum, mut sum_x, mut sum_y) = (0.0, 0.0, 0.0);
+        for (i, &cov) in data.iter().enumerate() {
+            let cov = f32::from(cov);
+            let i = i as u32;
+            sum += cov;
+            sum_x += cov * (glyph.left as f32 + (i % glyph.width) as f32);
+            sum_y += cov * (glyph.top as f32 - (i / glyph.width) as f32);
+        }
+        (sum, sum_x / sum, sum_y / sum)
     }
 
     #[test]
-    fn raster_mode_from_scale_factor() {
-        assert_eq!(RasterMode::from_scale_factor(1.0), RasterMode::LcdSubpixel);
-        assert_eq!(RasterMode::from_scale_factor(1.9), RasterMode::LcdSubpixel);
-        assert_eq!(RasterMode::from_scale_factor(2.0), RasterMode::Grayscale);
-        assert_eq!(RasterMode::from_scale_factor(3.0), RasterMode::Grayscale);
+    fn auto_antialiasing_follows_scale_factor() {
+        let auto = |scale| RasterMode::resolve(FontAntialiasing::Auto, scale);
+        assert_eq!(auto(1.0), RasterMode::LcdSubpixel);
+        assert_eq!(auto(1.9), RasterMode::LcdSubpixel);
+        assert_eq!(auto(2.0), RasterMode::Grayscale);
+        assert_eq!(auto(3.0), RasterMode::Grayscale);
+    }
+
+    #[test]
+    fn explicit_antialiasing_ignores_scale_factor() {
+        for scale in [1.0, 2.0] {
+            assert_eq!(
+                RasterMode::resolve(FontAntialiasing::Grayscale, scale),
+                RasterMode::Grayscale
+            );
+            assert_eq!(
+                RasterMode::resolve(FontAntialiasing::Subpixel, scale),
+                RasterMode::LcdSubpixel
+            );
+        }
+    }
+
+    #[test]
+    fn heavier_weights_add_ink_to_every_ascii_glyph() {
+        for &family in crate::config::FontFamily::ALL {
+            let mut rasterizers: Vec<_> = FontWeight::ALL
+                .iter()
+                .map(|&weight| {
+                    GlyphRasterizer::from_config(&FontConfig {
+                        family,
+                        weight,
+                        antialiasing: FontAntialiasing::Grayscale,
+                        ..FontConfig::default()
+                    })
+                })
+                .collect();
+            for ch in '!'..='~' {
+                let sums: Vec<f32> = rasterizers.iter_mut().map(|r| ink(r, ch).0).collect();
+                assert!(
+                    sums.is_sorted_by(|lighter, heavier| lighter < heavier),
+                    "{family:?} {ch}: ink per weight is {sums:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn heavier_weights_keep_glyphs_centered() {
+        // These are symmetric, so the center must not move when strokes get thicker.
+        // ':' has separate parts like 'i'.
+        for ch in ['H', ':'] {
+            let (_, x, y) = ink(&mut with_weight(FontWeight::Normal), ch);
+            let (_, bold_x, bold_y) = ink(&mut with_weight(FontWeight::ExtraBold), ch);
+            assert!((x - bold_x).abs() < 0.1, "{ch}: x center moved from {x} to {bold_x}");
+            assert!((y - bold_y).abs() < 0.1, "{ch}: y center moved from {y} to {bold_y}");
+        }
+    }
+
+    #[test]
+    fn weight_does_not_change_box_drawing() {
+        for ch in ['\u{2502}', '\u{2588}'] {
+            let normal = ink(&mut with_weight(FontWeight::Normal), ch);
+            let bold = ink(&mut with_weight(FontWeight::ExtraBold), ch);
+            assert_eq!(normal, bold, "{ch} should keep its shape");
+        }
     }
 
     #[test]
@@ -255,7 +424,8 @@ mod tests {
 
     #[test]
     fn rasterize_lcd_returns_three_channel_coverage() {
-        let mut r = GlyphRasterizer::new(jetbrains_mono(), vec![], 14.0, RasterMode::LcdSubpixel);
+        let mut r = with_weight(FontWeight::Normal);
+        r.rebuild(14.0, RasterMode::LcdSubpixel);
         let glyph = r.rasterize('A').expect("'A' should rasterize in LCD mode");
         assert!(glyph.width > 0 && glyph.height > 0);
         match glyph.coverage {
@@ -271,6 +441,31 @@ mod tests {
             }
             GlyphCoverage::Grayscale(_) => panic!("expected LCD, got grayscale"),
         }
+    }
+
+    #[test]
+    fn lcd_coverage_follows_rgb_stripe_order() {
+        // Across a vertical stem, coverage must rise to one peak and fall again
+        // when the subpixels are read in their physical order (R, G, B).
+        let mut r = with_weight(FontWeight::Normal);
+        r.rebuild(16.0, RasterMode::LcdSubpixel);
+        let glyph = r.rasterize('l').expect("'l' should rasterize in LCD mode");
+        let GlyphCoverage::Lcd(data) = glyph.coverage else {
+            panic!("expected LCD, got grayscale");
+        };
+        let width = glyph.width as usize;
+        let middle = glyph.height as usize / 2;
+        let row: Vec<u8> = data[middle * width..(middle + 1) * width]
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        let peak = row.iter().enumerate().max_by_key(|&(_, &v)| v).map_or(0, |(i, _)| i);
+        assert!(row[peak] > 0, "stem row should have coverage: {row:?}");
+        assert!(
+            row[..=peak].is_sorted() && row[peak..].iter().rev().is_sorted(),
+            "subpixel coverage should have a single peak: {row:?}"
+        );
     }
 
     #[test]
@@ -298,7 +493,9 @@ mod tests {
         // is measured from 'M', and a wide glyph from the "fallback" must not
         // produce a rasterized width that exceeds roughly 2× the cell width.
         let primary = jetbrains_mono();
-        let mut r = GlyphRasterizer::new(primary, vec![primary], 14.0, RasterMode::Grayscale);
+        let mut r = GlyphRasterizer::new(
+            primary, vec![primary], FontWeight::Normal, 14.0, RasterMode::Grayscale,
+        );
         let cell_w = r.metrics().cell_width as f32;
 
         // 'W' is one of the widest printable ASCII glyphs.

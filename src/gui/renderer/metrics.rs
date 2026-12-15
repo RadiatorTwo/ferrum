@@ -1,5 +1,6 @@
 use super::{SCROLLBAR_HIT_ZONE, SCROLLBAR_MARGIN};
-use crate::gui::renderer::rasterizer::GlyphRasterizer;
+use crate::config::FontAntialiasing;
+use crate::gui::renderer::rasterizer::{GlyphRasterizer, RasterMode};
 
 /// Font metrics shared across renderers.
 ///
@@ -16,6 +17,7 @@ pub struct FontMetrics {
     // -- Configurable base values (from AppConfig) --
     pub base_font_size: f32,
     pub base_line_padding: u32,
+    pub base_antialiasing: FontAntialiasing,
     pub base_tab_bar_height: u32,
     pub base_window_padding: u32,
     pub base_scrollbar_width: u32,
@@ -35,6 +37,7 @@ impl FontMetrics {
             tab_bar_visible: false,
             base_font_size: config.font.size,
             base_line_padding: config.font.line_padding,
+            base_antialiasing: config.font.antialiasing,
             base_tab_bar_height: config.layout.tab_bar_height,
             base_window_padding: config.layout.window_padding,
             base_scrollbar_width: config.layout.scrollbar_width,
@@ -44,12 +47,13 @@ impl FontMetrics {
 
     /// Recomputes all metrics using the rasterizer and the current ui_scale.
     ///
-    /// Updates the rasterizer's font size to `base_font_size * ui_scale` before
-    /// querying cell metrics, so cell dimensions reflect DPI scaling.
+    /// Updates the rasterizer's font size to `base_font_size * ui_scale` and its
+    /// raster mode before querying cell metrics, so both reflect DPI scaling.
     pub fn recompute(&mut self, rasterizer: &mut GlyphRasterizer) {
         let scaled_font_size = (self.base_font_size as f64 * self.ui_scale).max(1.0) as f32;
-        if rasterizer.font_size != scaled_font_size {
-            rasterizer.rebuild(scaled_font_size, rasterizer.mode);
+        let mode = RasterMode::resolve(self.base_antialiasing, self.ui_scale);
+        if rasterizer.font_size != scaled_font_size || rasterizer.mode != mode {
+            rasterizer.rebuild(scaled_font_size, mode);
         }
         let line_padding = self.scaled_px(self.base_line_padding);
         let cell_metrics = rasterizer.metrics();
@@ -105,6 +109,7 @@ impl FontMetrics {
     pub fn update_bases(&mut self, config: &crate::config::AppConfig) {
         self.base_font_size = config.font.size;
         self.base_line_padding = config.font.line_padding;
+        self.base_antialiasing = config.font.antialiasing;
         self.base_window_padding = config.layout.window_padding;
         self.base_tab_bar_height = config.layout.tab_bar_height;
         self.base_pane_inner_padding = config.layout.pane_inner_padding;

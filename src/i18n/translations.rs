@@ -38,6 +38,12 @@ pub struct Translations {
     pub font_size_label: &'static str,
     pub font_family_label: &'static str,
     pub font_line_padding_label: &'static str,
+    pub font_weight_label: &'static str,
+    /// Weight dropdown entries, in the order of `FontWeight::ALL`.
+    pub font_weight_names: [&'static str; 4],
+    pub font_antialiasing_label: &'static str,
+    /// Smoothing dropdown entries, in the order of `FontAntialiasing::ALL`.
+    pub font_antialiasing_names: [&'static str; 3],
 
     // --- Theme tab ---
     pub theme_label: &'static str,
@@ -145,6 +151,8 @@ impl Translations {
             self.font_size_label,
             self.font_family_label,
             self.font_line_padding_label,
+            self.font_weight_label,
+            self.font_antialiasing_label,
             self.theme_label,
             self.terminal_language_label,
             self.terminal_max_scrollback_label,
@@ -188,6 +196,10 @@ impl Translations {
             self.update_checking,
             self.update_up_to_date,
         ];
-        fields.iter().all(|s| !s.is_empty())
+        fields
+            .iter()
+            .chain(&self.font_weight_names)
+            .chain(&self.font_antialiasing_names)
+            .all(|s| !s.is_empty())
     }
 }

@@ -6,8 +6,8 @@ use anyhow::Context;
 use wgpu;
 use winit::window::Window;
 
-use crate::config::{AppConfig, load_fonts};
-use super::super::rasterizer::{GlyphRasterizer, RasterMode};
+use crate::config::AppConfig;
+use super::super::rasterizer::GlyphRasterizer;
 use super::super::metrics::FontMetrics;
 use super::atlas::GlyphAtlas;
 use super::buffers::*;
@@ -61,7 +61,6 @@ impl super::GpuRenderer {
         let size = window.inner_size();
         let width = size.width.max(1);
         let height = size.height.max(1);
-        let scale_factor = window.scale_factor();
 
         let (surface, adapter) = request_surface_and_adapter(&window)?;
 
@@ -108,11 +107,7 @@ impl super::GpuRenderer {
 
             let composite = pipelines::create_composite_pipeline(&device, surface_format);
 
-            let (font_data, fallback_data) = load_fonts(config.font.family);
-            let mode = RasterMode::from_scale_factor(scale_factor);
-            let mut rasterizer = GlyphRasterizer::new(
-                font_data, fallback_data, config.font.size, mode,
-            );
+            let mut rasterizer = GlyphRasterizer::from_config(&config.font);
             let mut metrics = FontMetrics::from_config(config);
             metrics.recompute(&mut rasterizer);
             let atlas = GlyphAtlas::new(&device, &queue, &mut rasterizer);
@@ -297,10 +292,7 @@ impl super::GpuRenderer {
 
     /// Applies config changes (font, metrics, atlas, palette).
     pub(in super::super) fn apply_config(&mut self, config: &AppConfig) {
-        let (font_data, fallback_data) = load_fonts(config.font.family);
-        self.rasterizer = GlyphRasterizer::new(
-            font_data, fallback_data, config.font.size, self.rasterizer.mode,
-        );
+        self.rasterizer = GlyphRasterizer::from_config(&config.font);
         self.metrics.update_bases(config);
         self.metrics.recompute(&mut self.rasterizer);
         self.rebuild_atlas();

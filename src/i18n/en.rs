@@ -36,6 +36,10 @@ static EN: Translations = Translations {
     font_size_label: "Font Size:",
     font_family_label: "Font Family:",
     font_line_padding_label: "Line Padding:",
+    font_weight_label: "Font Weight:",
+    font_weight_names: ["Normal", "Medium", "Bold", "Extra Bold"],
+    font_antialiasing_label: "Smoothing:",
+    font_antialiasing_names: ["Automatic", "Grayscale", "Subpixel (LCD)"],
 
     // --- Theme tab ---
     theme_label: "Theme:",

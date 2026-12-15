@@ -4,9 +4,9 @@ mod trait_impl;
 
 use std::collections::HashMap;
 
-use crate::config::{AppConfig, ThemePalette, load_fonts};
+use crate::config::{AppConfig, ThemePalette};
 use crate::core::Color;
-use super::rasterizer::{GlyphRasterizer, RasterMode, RasterizedGlyph};
+use super::rasterizer::{GlyphRasterizer, RasterizedGlyph};
 use super::metrics::FontMetrics;
 
 /// CPU-based software renderer using softbuffer pixel buffers.
@@ -39,10 +39,8 @@ fn build_linear_to_srgb_lut() -> [u8; 256] {
 
 impl CpuRenderer {
     pub fn new(config: &AppConfig) -> Self {
-        let (font_data, fallback_data) = load_fonts(config.font.family);
-        let scale_factor = 1.0_f64; // CPU renderer initialises without a window; scale set later via set_scale
-        let mode = RasterMode::from_scale_factor(scale_factor);
-        let mut rasterizer = GlyphRasterizer::new(font_data, fallback_data, config.font.size, mode);
+        // The CPU renderer starts without a window, so the scale is set later via set_scale.
+        let mut rasterizer = GlyphRasterizer::from_config(&config.font);
 
         let mut metrics = FontMetrics::from_config(config);
         metrics.recompute(&mut rasterizer);
@@ -60,10 +58,7 @@ impl CpuRenderer {
     }
 
     pub(super) fn apply_config(&mut self, config: &AppConfig) {
-        let (font_data, fallback_data) = load_fonts(config.font.family);
-        self.rasterizer = GlyphRasterizer::new(
-            font_data, fallback_data, config.font.size, self.rasterizer.mode,
-        );
+        self.rasterizer = GlyphRasterizer::from_config(&config.font);
         self.metrics.update_bases(config);
         self.recompute_metrics();
         self.palette = config.theme.resolve();
@@ -80,10 +75,6 @@ impl CpuRenderer {
             return;
         }
         self.metrics.ui_scale = scale;
-        let new_mode = RasterMode::from_scale_factor(scale);
-        if self.rasterizer.mode != new_mode {
-            self.rasterizer.rebuild(self.metrics.font_size, new_mode);
-        }
         self.recompute_metrics();
     }
 

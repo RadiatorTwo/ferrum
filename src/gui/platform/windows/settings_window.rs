@@ -1,5 +1,6 @@
 use crate::config::{
-    AppConfig, FontConfig, FontFamily, LayoutConfig, NewlineKey, SecurityMode, SecuritySettings,
+    AppConfig, FontAntialiasing, FontConfig, FontFamily, FontWeight, LayoutConfig, NewlineKey,
+    SecurityMode, SecuritySettings,
     TerminalConfig, ThemeChoice, UpdatesConfig,
 };
 use crate::pty::profiles::{self, ShellProfile};
@@ -262,6 +263,8 @@ mod id {
     pub const FONT_FAMILY_COMBO: i32 = 202;
     pub const LINE_PADDING_UPDOWN: i32 = 203;
     pub const LINE_PADDING_EDIT: i32 = 204;
+    pub const FONT_WEIGHT_COMBO: i32 = 205;
+    pub const FONT_ANTIALIASING_COMBO: i32 = 206;
     // Theme
     pub const THEME_COMBO: i32 = 300;
     // Terminal
@@ -308,6 +311,8 @@ struct Win32State {
     font_family_combo: HWND,
     line_padding_updown: HWND,
     line_padding_edit: HWND,
+    font_weight_combo: HWND,
+    font_antialiasing_combo: HWND,
     // Theme tab
     theme_combo: HWND,
     // Terminal tab
@@ -657,6 +662,8 @@ fn on_command(state: &Win32State, wparam: WPARAM) {
         }
         (
             id::FONT_FAMILY_COMBO
+            | id::FONT_WEIGHT_COMBO
+            | id::FONT_ANTIALIASING_COMBO
             | id::THEME_COMBO
             | id::LANGUAGE_COMBO
             | id::SHELL_PROFILE_COMBO
@@ -763,6 +770,22 @@ unsafe fn create_controls(
         label_text: t.font_line_padding_label, x: x0, y: y0 + sp * 2,
         range_min: 0, range_max: 10, initial: config.font.line_padding as i32,
         updown_id: id::LINE_PADDING_UPDOWN, edit_id: id::LINE_PADDING_EDIT,
+    });
+    font_page.append(&mut ctrls);
+
+    // Font Weight combo
+    let (font_weight_combo, mut ctrls) = create_combo_row(&ctx, &ComboRowParams {
+        label_text: t.font_weight_label, x: x0, y: y0 + sp * 3,
+        options: &t.font_weight_names, selected: config.font.weight.index(),
+        combo_id: id::FONT_WEIGHT_COMBO,
+    });
+    font_page.append(&mut ctrls);
+
+    // Antialiasing combo
+    let (font_antialiasing_combo, mut ctrls) = create_combo_row(&ctx, &ComboRowParams {
+        label_text: t.font_antialiasing_label, x: x0, y: y0 + sp * 4,
+        options: &t.font_antialiasing_names, selected: config.font.antialiasing.index(),
+        combo_id: id::FONT_ANTIALIASING_COMBO,
     });
     font_page.append(&mut ctrls);
 
@@ -1005,6 +1028,8 @@ unsafe fn create_controls(
         font_family_combo,
         line_padding_updown,
         line_padding_edit,
+        font_weight_combo,
+        font_antialiasing_combo,
         theme_combo,
         language_combo,
         scrollback_updown,
@@ -1244,6 +1269,12 @@ fn build_config(state: &Win32State) -> AppConfig {
                 size: font_size,
                 family: FontFamily::from_index(font_family_idx),
                 line_padding,
+                weight: FontWeight::from_index(
+                    SendMessageW(state.font_weight_combo, CB_GETCURSEL, 0, 0) as usize,
+                ),
+                antialiasing: FontAntialiasing::from_index(
+                    SendMessageW(state.font_antialiasing_combo, CB_GETCURSEL, 0, 0) as usize,
+                ),
             },
             theme: match theme_idx {
                 0 => ThemeChoice::FerrumDark,
@@ -1393,6 +1424,8 @@ fn reset_controls(state: &Win32State) {
         SendMessageW(state.font_size_updown, UDM_SETPOS32, 0, font_size_pos as LPARAM);
         SendMessageW(state.font_family_combo, CB_SETCURSEL, d.font.family.index(), 0);
         SendMessageW(state.line_padding_updown, UDM_SETPOS32, 0, d.font.line_padding as LPARAM);
+        SendMessageW(state.font_weight_combo, CB_SETCURSEL, d.font.weight.index(), 0);
+        SendMessageW(state.font_antialiasing_combo, CB_SETCURSEL, d.font.antialiasing.index(), 0);
 
         // Theme
         let theme_idx = match d.theme {

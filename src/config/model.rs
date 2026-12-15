@@ -33,6 +33,8 @@ pub(crate) struct FontConfig {
     pub size: f32,
     pub family: FontFamily,
     pub line_padding: u32,
+    pub weight: FontWeight,
+    pub antialiasing: FontAntialiasing,
 }
 
 impl Default for FontConfig {
@@ -41,6 +43,8 @@ impl Default for FontConfig {
             size: 14.0,
             family: FontFamily::default(),
             line_padding: 0,
+            weight: FontWeight::default(),
+            antialiasing: FontAntialiasing::default(),
         }
     }
 }
@@ -89,16 +93,6 @@ impl NewlineKey {
 
     /// All variants in declaration order.
     pub(crate) const ALL: &'static [NewlineKey] = &[NewlineKey::AltEnter, NewlineKey::ShiftEnter];
-
-    /// Returns the index of this variant (matches `DISPLAY_NAMES` and `ALL`).
-    pub(crate) fn index(self) -> usize {
-        Self::ALL.iter().position(|&v| v == self).unwrap_or(0)
-    }
-
-    /// Returns the variant at the given index, or the default if out of range.
-    pub(crate) fn from_index(i: usize) -> Self {
-        Self::ALL.get(i).copied().unwrap_or_default()
-    }
 }
 
 /// A shell program plus the arguments it is started with.
@@ -175,17 +169,81 @@ impl FontFamily {
         FontFamily::UbuntuMono,
         FontFamily::SourceCodePro,
     ];
+}
 
-    /// Returns the index of this variant (matches `DISPLAY_NAMES` and `ALL`).
-    pub(crate) fn index(self) -> usize {
-        Self::ALL.iter().position(|&v| v == self).unwrap_or(0)
-    }
+/// Stroke weight of the terminal font.
+///
+/// The bundled fonts only contain the regular weight. Heavier weights are made
+/// by thickening the outlines when a glyph is rasterized.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub(crate) enum FontWeight {
+    #[default]
+    Normal,
+    Medium,
+    Bold,
+    ExtraBold,
+}
 
-    /// Returns the variant at the given index, or the default if out of range.
-    pub(crate) fn from_index(i: usize) -> Self {
-        Self::ALL.get(i).copied().unwrap_or_default()
+impl FontWeight {
+    /// All variants in declaration order (matches `Translations::font_weight_names`).
+    pub(crate) const ALL: &'static [FontWeight] = &[
+        FontWeight::Normal,
+        FontWeight::Medium,
+        FontWeight::Bold,
+        FontWeight::ExtraBold,
+    ];
+
+    /// How far each outline edge moves outward, as a fraction of the font size.
+    ///
+    /// Above roughly 0.035 the counters of letters like `m` and `e` fill up.
+    pub(crate) fn outline_growth(self) -> f32 {
+        match self {
+            FontWeight::Normal => 0.0,
+            FontWeight::Medium => 0.01,
+            FontWeight::Bold => 0.02,
+            FontWeight::ExtraBold => 0.03,
+        }
     }
 }
+
+/// How glyph edges are smoothed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub(crate) enum FontAntialiasing {
+    /// Grayscale on high-DPI displays, subpixel otherwise.
+    #[default]
+    Auto,
+    Grayscale,
+    /// Uses the RGB stripes of an LCD for sharper edges, at the cost of color fringes.
+    Subpixel,
+}
+
+impl FontAntialiasing {
+    /// All variants in declaration order (matches `Translations::font_antialiasing_names`).
+    pub(crate) const ALL: &'static [FontAntialiasing] = &[
+        FontAntialiasing::Auto,
+        FontAntialiasing::Grayscale,
+        FontAntialiasing::Subpixel,
+    ];
+}
+
+/// Adds dropdown index conversions to enums that list their variants in `ALL`.
+macro_rules! impl_dropdown_index {
+    ($($name:ident),+) => {$(
+        impl $name {
+            /// Returns the index of this variant in `ALL`.
+            pub(crate) fn index(self) -> usize {
+                Self::ALL.iter().position(|&v| v == self).unwrap_or(0)
+            }
+
+            /// Returns the variant at the given index, or the default if out of range.
+            pub(crate) fn from_index(i: usize) -> Self {
+                Self::ALL.get(i).copied().unwrap_or_default()
+            }
+        }
+    )+};
+}
+
+impl_dropdown_index!(NewlineKey, FontFamily, FontWeight, FontAntialiasing);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub(crate) enum ThemeChoice {
@@ -313,6 +371,35 @@ mod tests {
             assert_eq!(NewlineKey::from_index(key.index()), key);
         }
         assert_eq!(NewlineKey::ALL.len(), NewlineKey::DISPLAY_NAMES.len());
+    }
+
+    #[test]
+    fn font_rendering_options_round_trip() {
+        let mut config = AppConfig::default();
+        config.font.weight = FontWeight::Bold;
+        config.font.antialiasing = FontAntialiasing::Grayscale;
+        let serialized = ron::to_string(&config).expect("serialize");
+        let deserialized: AppConfig = ron::from_str(&serialized).expect("deserialize");
+        assert_eq!(deserialized.font.weight, FontWeight::Bold);
+        assert_eq!(deserialized.font.antialiasing, FontAntialiasing::Grayscale);
+    }
+
+    #[test]
+    fn font_config_without_rendering_options_uses_defaults() {
+        let partial = "(font: (size: 16.0, family: SourceCodePro, line_padding: 0))";
+        let config: AppConfig = ron::from_str(partial).expect("deserialize partial");
+        assert_eq!(config.font.weight, FontWeight::Normal);
+        assert_eq!(config.font.antialiasing, FontAntialiasing::Auto);
+    }
+
+    #[test]
+    fn font_rendering_options_index_round_trip() {
+        for &weight in FontWeight::ALL {
+            assert_eq!(FontWeight::from_index(weight.index()), weight);
+        }
+        for &mode in FontAntialiasing::ALL {
+            assert_eq!(FontAntialiasing::from_index(mode.index()), mode);
+        }
     }
 
     #[test]
