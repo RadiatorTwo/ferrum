@@ -23,6 +23,41 @@ impl FerrumWindow {
         })
     }
 
+    /// Closes the window, asking first when a program is still running in it.
+    /// The answer arrives later through `poll_close_confirmation`.
+    #[cfg(target_os = "windows")]
+    pub(in crate::gui) fn request_close_window(&mut self) {
+        if self.close_confirmation.is_some() {
+            return; // The dialog is already open.
+        }
+        if !self.has_running_processes_in_window() {
+            self.pending_requests.push(WindowRequest::CloseWindow);
+            return;
+        }
+        match platform::spawn_window_close_dialog(&self.window, self.event_proxy.clone()) {
+            Ok(answer) => self.close_confirmation = Some(answer),
+            Err(err) => eprintln!("[ferrum] Failed to open close confirmation dialog: {err}"),
+        }
+    }
+
+    /// Queues the window close once the user has confirmed it in the dialog.
+    #[cfg(target_os = "windows")]
+    pub(in crate::gui) fn poll_close_confirmation(&mut self) {
+        let Some(answer) = &self.close_confirmation else {
+            return;
+        };
+        let confirmed = match answer.try_recv() {
+            Ok(confirmed) => confirmed,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => false,
+        };
+        self.close_confirmation = None;
+        if confirmed {
+            self.pending_requests.push(WindowRequest::CloseWindow);
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
     pub(in crate::gui) fn request_close_window(&mut self) {
         let should_confirm = self.has_running_processes_in_window();
         if !should_confirm || platform::confirm_window_close(&self.window) {

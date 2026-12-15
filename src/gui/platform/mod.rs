@@ -9,7 +9,10 @@ pub mod linux;
 
 mod close_dialog;
 
+#[cfg(not(target_os = "windows"))]
 pub use close_dialog::confirm_window_close;
+#[cfg(target_os = "windows")]
+pub use close_dialog::spawn_window_close_dialog;
 
 /// Expands to the `request_reopen` function for platform settings windows.
 ///

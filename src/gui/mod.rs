@@ -99,6 +99,8 @@ impl FerrumWindow {
             next_native_tab_sync_at: None,
             scroll_accumulator: 0.0,
             pending_requests: Vec::new(),
+            #[cfg(target_os = "windows")]
+            close_confirmation: None,
             pinned: false,
             divider_drag: None,
             last_cwd_poll: std::time::Instant::now(),

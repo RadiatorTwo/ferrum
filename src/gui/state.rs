@@ -238,6 +238,9 @@ pub(super) struct FerrumWindow {
     pub(super) scroll_accumulator: f64,
     /// Pending requests from this window to the App (detach, close, etc.).
     pub(super) pending_requests: Vec<WindowRequest>,
+    /// Receives the answer of the close confirmation dialog while it is open.
+    #[cfg(target_os = "windows")]
+    pub(super) close_confirmation: Option<mpsc::Receiver<bool>>,
     /// Whether this window is pinned (always-on-top).
     pub(super) pinned: bool,
     /// Active divider drag state (pane resize).

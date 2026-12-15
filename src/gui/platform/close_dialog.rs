@@ -2,15 +2,14 @@ use winit::window::Window;
 
 /// Shows a native confirmation dialog before closing a terminal window.
 /// Returns `true` when the user confirms closing.
+///
+/// Windows uses [`spawn_window_close_dialog`] instead, because a modal dialog must not
+/// run inside a winit event handler there.
+#[cfg(not(target_os = "windows"))]
 pub fn confirm_window_close(window: &Window) -> bool {
     #[cfg(target_os = "macos")]
     {
         confirm_window_close_macos(window)
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        confirm_window_close_windows(window)
     }
 
     #[cfg(target_os = "linux")]
@@ -18,7 +17,7 @@ pub fn confirm_window_close(window: &Window) -> bool {
         confirm_window_close_linux(window)
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = window;
         true
@@ -48,11 +47,43 @@ fn confirm_window_close_macos(window: &Window) -> bool {
     alert.runModal() == NSAlertFirstButtonReturn
 }
 
+/// Shows the close confirmation on its own thread and returns the channel that receives
+/// the answer. The event loop is woken through `proxy` once the user has decided.
+///
+/// The dialog must not run inside a winit event handler. While a handler is active, winit
+/// answers every `WM_PAINT` by requesting another one, so the message queue never runs
+/// empty. Windows shows a dialog only once the queue is empty, which would leave the
+/// window disabled behind a dialog that never appears.
 #[cfg(target_os = "windows")]
-fn confirm_window_close_windows(window: &Window) -> bool {
-    use std::ptr;
+pub fn spawn_window_close_dialog(
+    window: &Window,
+    proxy: winit::event_loop::EventLoopProxy<()>,
+) -> std::io::Result<std::sync::mpsc::Receiver<bool>> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+    // winit only hands out the window handle on the event loop thread. 0 means no owner.
+    let owner = window
+        .window_handle()
+        .ok()
+        .and_then(|handle| match handle.as_raw() {
+            RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
+            _ => None,
+        })
+        .unwrap_or(0);
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("close-dialog".into())
+        .spawn(move || {
+            // Sending fails only when the window is already gone, then nobody needs the answer.
+            tx.send(show_close_message_box(owner)).ok();
+            proxy.send_event(()).ok();
+        })?;
+    Ok(rx)
+}
+
+#[cfg(target_os = "windows")]
+fn show_close_message_box(owner: isize) -> bool {
     type Hwnd = *mut core::ffi::c_void;
 
     #[link(name = "user32")]
@@ -70,25 +101,16 @@ fn confirm_window_close_windows(window: &Window) -> bool {
     const MB_DEFBUTTON2: u32 = 0x0000_0100;
     const IDOK: i32 = 1;
 
-    let hwnd = window
-        .window_handle()
-        .ok()
-        .and_then(|handle| match handle.as_raw() {
-            RawWindowHandle::Win32(win32) => Some(win32.hwnd.get() as Hwnd),
-            _ => None,
-        })
-        .unwrap_or(ptr::null_mut());
-
     let t = crate::i18n::t();
     let caption = to_wide(t.close_dialog_title);
     let body = format!("{}\n\n{}", t.close_dialog_body, t.close_dialog_title);
     let text = to_wide(&body);
 
-    // SAFETY: Arguments are valid and null-terminated UTF-16 pointers. Parent handle may
-    // be null, which MessageBoxW accepts.
+    // SAFETY: Arguments are valid and null-terminated UTF-16 pointers. The owner may be null
+    // or belong to another thread. MessageBoxW accepts both and fails on a stale handle.
     unsafe {
         MessageBoxW(
-            hwnd,
+            owner as Hwnd,
             text.as_ptr(),
             caption.as_ptr(),
             MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,

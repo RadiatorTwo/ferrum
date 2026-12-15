@@ -170,6 +170,8 @@ impl ApplicationHandler for App {
         self.drain_pty_events(event_loop);
         self.drain_menu_events();
         self.drain_update_events();
+        #[cfg(target_os = "windows")]
+        self.drain_close_confirmations(event_loop);
 
         // Handle native macOS "+" button clicks (newWindowForTab: action).
         #[cfg(target_os = "macos")]
@@ -391,6 +393,23 @@ impl ApplicationHandler for App {
 }
 
 impl App {
+    /// Closes the windows whose close confirmation has been accepted.
+    #[cfg(target_os = "windows")]
+    fn drain_close_confirmations(&mut self, event_loop: &ActiveEventLoop) {
+        let waiting: Vec<WindowId> = self
+            .windows
+            .iter()
+            .filter(|(_, win)| win.close_confirmation.is_some())
+            .map(|(id, _)| *id)
+            .collect();
+        for id in waiting {
+            if let Some(win) = self.windows.get_mut(&id) {
+                win.poll_close_confirmation();
+            }
+            self.process_window_requests(event_loop, id);
+        }
+    }
+
     #[cfg(not(target_os = "linux"))]
     fn drain_menu_events(&mut self) {
         while let Ok(event) = muda::MenuEvent::receiver().try_recv() {
