@@ -1,8 +1,18 @@
 use crate::gui::*;
 
+/// Longest stretch the UI thread spends on PTY output before it hands control
+/// back to the event loop, so input, resizing and painting are never starved
+/// by a program that writes faster than the terminal can parse.
+const PTY_DRAIN_BUDGET: std::time::Duration = std::time::Duration::from_millis(16);
+
 impl App {
-    /// Drains all pending PTY events from the channel, routing each to the correct window.
-    pub(super) fn drain_pty_events(&mut self, event_loop: &ActiveEventLoop) {
+    /// Drains pending PTY events from the channel, routing each to the correct window.
+    ///
+    /// Stops once [`PTY_DRAIN_BUDGET`] is used up and returns `true` when events
+    /// may still be waiting, so the caller can resume right after the event loop
+    /// has handled window messages.
+    pub(super) fn drain_pty_events(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let deadline = std::time::Instant::now() + PTY_DRAIN_BUDGET;
         while let Ok(event) = self.rx.try_recv() {
             let tab_id = match &event {
                 PtyEvent::Data { tab_id, .. } => *tab_id,
@@ -23,6 +33,11 @@ impl App {
                 }
                 self.process_window_requests(event_loop, win_id);
             }
+
+            if std::time::Instant::now() >= deadline {
+                return true;
+            }
         }
+        false
     }
 }

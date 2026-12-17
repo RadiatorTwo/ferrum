@@ -109,42 +109,47 @@ impl PageList {
         })
     }
 
-    // ── Copy / scroll within viewport ─────────────────────────────────────────
+    // ── Scroll within viewport ────────────────────────────────────────────────
 
-    /// Copy a viewport row to another viewport row.
-    pub fn viewport_copy_row(&mut self, src_row: usize, dst_row: usize) {
-        debug_assert_ne!(src_row, dst_row);
-        let src = self.viewport_row(src_row).clone();
-        *self.viewport_row_mut(dst_row) = src;
+    /// Moves `incoming` into viewport row `row` and returns the row it replaced.
+    fn viewport_replace_row(&mut self, row: usize, incoming: PageRow) -> PageRow {
+        std::mem::replace(self.viewport_row_mut(row), incoming)
     }
 
     /// Scroll up within a viewport region [top..=bottom].
+    ///
+    /// Rows are moved, not copied, so a scroll costs O(rows) pointer swaps
+    /// instead of cloning every cell on screen.
     ///
     /// When `top == 0` and `to_scrollback` is `true`, the evicted top row is
     /// appended to the scrollback buffer (oldest entries are dropped when the
     /// buffer is full).  In all other cases the evicted row is discarded.
     pub fn scroll_up_region(&mut self, top: usize, bottom: usize, to_scrollback: bool) {
-        let evicted = if top == 0 && to_scrollback {
-            Some(self.viewport_row(top).clone())
+        let mut carried = self.viewport_replace_row(bottom, PageRow::default());
+        for row in (top..bottom).rev() {
+            carried = self.viewport_replace_row(row, carried);
+        }
+        // `carried` now holds the old top row.
+        let blank = if top == 0 && to_scrollback {
+            let blank = PageRow::new(self.cols);
+            self.push_to_scrollback(carried);
+            blank
         } else {
-            None
+            carried.clear();
+            carried
         };
-        for row in (top + 1)..=bottom {
-            self.viewport_copy_row(row, row - 1);
-        }
-        // Clear the bottom row.
-        self.viewport_row_mut(bottom).clear();
-        if let Some(evicted_row) = evicted {
-            self.push_to_scrollback(evicted_row);
-        }
+        self.viewport_replace_row(bottom, blank);
     }
 
     /// Scroll down within a viewport region [top..=bottom].
     pub fn scroll_down_region(&mut self, top: usize, bottom: usize) {
-        for row in (top..bottom).rev() {
-            self.viewport_copy_row(row, row + 1);
+        let mut carried = self.viewport_replace_row(top, PageRow::default());
+        for row in (top + 1)..=bottom {
+            carried = self.viewport_replace_row(row, carried);
         }
-        self.viewport_row_mut(top).clear();
+        // `carried` now holds the old bottom row, which scrolled off.
+        carried.clear();
+        self.viewport_replace_row(top, carried);
     }
 
     /// Push a row into the scrollback ring buffer.  O(1) amortized.
@@ -577,6 +582,66 @@ mod tests {
         list.scroll_up_region(0, 2, true);
         assert_eq!(list.scrollback_len(), 1);
         assert_eq!(list.scrollback_row(0).cells[0].grapheme(), "X");
+    }
+
+    /// Marks viewport rows 0..n with 'a', 'b', 'c', ... in column 0.
+    fn label_rows(list: &mut PageList, n: usize) {
+        for row in 0..n {
+            let ch = char::from(b'a' + (row % 26) as u8);
+            list.viewport_set(row, 0, GraphemeCell::from_char(ch));
+        }
+    }
+
+    fn first_chars(list: &PageList) -> String {
+        (0..list.viewport_rows())
+            .map(|row| list.viewport_get(row, 0).grapheme().to_string())
+            .map(|g| if g.trim().is_empty() { ".".to_string() } else { g })
+            .collect()
+    }
+
+    #[test]
+    fn scroll_up_region_moves_rows_and_blanks_bottom() {
+        let mut list = PageList::new(5, 4, 100);
+        label_rows(&mut list, 5);
+        list.scroll_up_region(1, 3, true);
+        assert_eq!(first_chars(&list), "acd.e");
+        assert_eq!(list.scrollback_len(), 0, "region below top never feeds scrollback");
+        assert_eq!(list.viewport_row(3).cells.len(), 4);
+    }
+
+    #[test]
+    fn scroll_up_region_without_scrollback_discards_top() {
+        let mut list = PageList::new(3, 4, 100);
+        label_rows(&mut list, 3);
+        list.scroll_up_region(0, 2, false);
+        assert_eq!(first_chars(&list), "bc.");
+        assert_eq!(list.scrollback_len(), 0);
+        assert_eq!(list.viewport_row(2).cells.len(), 4);
+    }
+
+    #[test]
+    fn scroll_down_region_moves_rows_and_blanks_top() {
+        let mut list = PageList::new(5, 4, 100);
+        label_rows(&mut list, 5);
+        list.scroll_down_region(1, 3);
+        assert_eq!(first_chars(&list), "a.bce");
+        assert_eq!(list.viewport_row(1).cells.len(), 4);
+    }
+
+    #[test]
+    fn scroll_regions_work_across_page_boundaries() {
+        let rows = PAGE_SIZE + 3;
+        let mut list = PageList::new(rows, 2, 100);
+        label_rows(&mut list, rows);
+        let before = first_chars(&list);
+
+        list.scroll_up_region(0, rows - 1, true);
+        assert_eq!(first_chars(&list), format!("{}.", &before[1..]));
+        assert_eq!(list.scrollback_row(0).cells[0].grapheme(), "a");
+
+        // The blank bottom row scrolls off, a new blank row appears on top.
+        list.scroll_down_region(0, rows - 1);
+        assert_eq!(first_chars(&list), format!(".{}", &before[1..]));
     }
 
     // ── Reflow tests ──────────────────────────────────────────────────────────

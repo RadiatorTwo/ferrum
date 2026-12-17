@@ -172,7 +172,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        self.drain_pty_events(event_loop);
+        let pty_backlog = self.drain_pty_events(event_loop);
         self.drain_menu_events();
         self.drain_update_events();
         #[cfg(target_os = "windows")]
@@ -386,6 +386,13 @@ impl ApplicationHandler for App {
             // Ensure we wake up for next CWD poll
             let next_cwd = win.last_cwd_poll + std::time::Duration::from_secs(1);
             schedule_wakeup(&mut next_wakeup, next_cwd);
+        }
+
+        // Unprocessed PTY output: come straight back once pending window
+        // messages (input, resize, paint) have been handled.
+        if pty_backlog {
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
+            return;
         }
 
         match next_wakeup {
