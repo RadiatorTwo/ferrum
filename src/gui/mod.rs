@@ -385,7 +385,9 @@ impl App {
             win.refresh_tab_bar_visibility();
             win.present_initial_frame();
             // Mouse button is still held — initiate OS drag so the window follows cursor.
-            win.window.drag_window().ok();
+            if let Err(e) = platform::drag_window(&win.window) {
+                eprintln!("[ferrum] drag_window failed: {e}");
+            }
         }
     }
 }

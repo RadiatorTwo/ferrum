@@ -8,11 +8,15 @@ pub mod windows;
 pub mod linux;
 
 mod close_dialog;
+mod window_drag;
 
 #[cfg(not(target_os = "windows"))]
 pub use close_dialog::confirm_window_close;
 #[cfg(target_os = "windows")]
 pub use close_dialog::spawn_window_close_dialog;
+#[cfg(not(target_os = "macos"))]
+pub use window_drag::drag_resize_window;
+pub use window_drag::drag_window;
 
 /// Expands to the `request_reopen` function for platform settings windows.
 ///

@@ -79,7 +79,7 @@ impl FerrumWindow {
             self.window.set_maximized(!maximized);
         } else {
             self.last_topbar_empty_click = Some(now);
-            if let Err(e) = self.window.drag_window() { eprintln!("[ferrum] drag_window failed: {e}"); }
+            if let Err(e) = platform::drag_window(&self.window) { eprintln!("[ferrum] drag_window failed: {e}"); }
         }
     }
 }

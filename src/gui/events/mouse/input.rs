@@ -284,7 +284,7 @@ impl FerrumWindow {
         if state == ElementState::Pressed
             && let Some(dir) = self.resize_direction
         {
-            if let Err(e) = self.window.drag_resize_window(dir) {
+            if let Err(e) = platform::drag_resize_window(&self.window, dir) {
                 eprintln!("[ferrum] drag_resize_window failed: {e}");
             }
             return;

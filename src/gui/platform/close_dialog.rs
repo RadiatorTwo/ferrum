@@ -59,17 +59,8 @@ pub fn spawn_window_close_dialog(
     window: &Window,
     proxy: winit::event_loop::EventLoopProxy<()>,
 ) -> std::io::Result<std::sync::mpsc::Receiver<bool>> {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    // winit only hands out the window handle on the event loop thread. 0 means no owner.
-    let owner = window
-        .window_handle()
-        .ok()
-        .and_then(|handle| match handle.as_raw() {
-            RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
-            _ => None,
-        })
-        .unwrap_or(0);
+    // Passed to the dialog thread as a number. 0 means no owner.
+    let owner = super::windows::window_hwnd(window).map_or(0, |hwnd| hwnd as isize);
 
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
